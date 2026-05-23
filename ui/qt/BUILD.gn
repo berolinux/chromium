@@ -63,6 +63,7 @@ template("qt_shim") {
   pkg_config("qt" + invoker.qt_version + "_config") {
     packages = [
       "Qt" + invoker.qt_version + "Core",
+      "Qt" + invoker.qt_version + "PrintSupport",
       "Qt" + invoker.qt_version + "Widgets",
     ]
   }
@@ -166,4 +167,13 @@ component("qt") {
     "qt_ui.cc",
     "qt_ui.h",
   ]
+
+  if (enable_printing) {
+    sources += [
+      "printing/print_dialog_qt.cc",
+      "printing/print_dialog_qt.h",
+      "printing/printing_qt_util.cc",
+      "printing/printing_qt_util.h",
+    ]
+  }
 }

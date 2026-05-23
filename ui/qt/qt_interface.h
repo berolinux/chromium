@@ -118,6 +118,39 @@ struct MonitorScale {
   float scale;
 };
 
+// Printing settings exchanged across the shim boundary.
+struct PrintingSettings {
+  String printer_name;
+  int dpi = 0;
+  int copies = 1;
+  bool collate = false;
+  bool landscape = false;
+  // Physical page dimensions in inches.
+  float page_width_inches = 0;
+  float page_height_inches = 0;
+  // Margins in inches.
+  float margin_left_inches = 0;
+  float margin_top_inches = 0;
+  // Printable area dimensions in inches.
+  float printable_width_inches = 0;
+  float printable_height_inches = 0;
+};
+
+struct PrintRange {
+  int from;
+  int to;
+};
+
+// Result of showing a print dialog.
+struct PrintDialogResult {
+  bool accepted = false;
+  bool selection_only = false;
+  PrintingSettings settings;
+  int num_ranges = 0;
+  // Allocated with malloc(), caller must free().
+  PrintRange* ranges = nullptr;
+};
+
 class QtInterface {
  public:
   class Delegate {
@@ -152,6 +185,14 @@ class QtInterface {
                            bool use_custom_frame) const = 0;
   virtual int GetCursorBlinkIntervalMs() const = 0;
   virtual int GetAnimationDurationMs() const = 0;
+
+  // Printing support.
+  virtual void GetDefaultPaperSize(float* width_inches,
+                                   float* height_inches) const = 0;
+  virtual PrintingSettings GetDefaultPrintSettings() const = 0;
+  virtual PrintingSettings GetPrinterSettings(
+      const String& printer_name) const = 0;
+  virtual PrintDialogResult ShowPrintDialog(bool has_selection) = 0;
 };
 
 }  // namespace qt

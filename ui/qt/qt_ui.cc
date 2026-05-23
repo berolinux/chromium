@@ -58,6 +58,8 @@
 
 #if BUILDFLAG(ENABLE_PRINTING)
 #include "printing/print_dialog_linux_interface.h"  // nogncheck
+#include "ui/qt/printing/print_dialog_qt.h"
+#include "ui/qt/printing/printing_qt_util.h"
 #endif
 
 namespace qt {
@@ -444,15 +446,17 @@ ui::TextEditCommand QtUi::GetTextEditCommandForEvent(const ui::Event& event,
 }
 
 #if BUILDFLAG(ENABLE_PRINTING)
+DISABLE_CFI_VCALL
 std::unique_ptr<printing::PrintDialogLinuxInterface> QtUi::CreatePrintDialog(
     printing::PrintingContextLinux* context) {
-  return fallback_linux_ui_ ? fallback_linux_ui_->CreatePrintDialog(context)
-                            : nullptr;
+  return std::make_unique<PrintDialogQt>(context, shim_.get());
 }
 
+DISABLE_CFI_VCALL
 gfx::Size QtUi::GetPdfPaperSize(printing::PrintingContextLinux* context) {
-  return fallback_linux_ui_ ? fallback_linux_ui_->GetPdfPaperSize(context)
-                            : gfx::Size();
+  const printing::PrintSettings& settings = context->settings();
+  return GetPdfPaperSizeDeviceUnitsQt(shim_.get(),
+                                       settings.device_units_per_inch());
 }
 #endif
 

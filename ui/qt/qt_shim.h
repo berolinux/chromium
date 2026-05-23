@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QImage>
 #include <QObject>
+#include <QPrinter>
 
 #include "ui/qt/qt_interface.h"
 
@@ -41,6 +42,12 @@ class QtShim : public QObject, public QtInterface {
                    bool use_custom_frame) const override;
   int GetCursorBlinkIntervalMs() const override;
   int GetAnimationDurationMs() const override;
+  void GetDefaultPaperSize(float* width_inches,
+                           float* height_inches) const override;
+  PrintingSettings GetDefaultPrintSettings() const override;
+  PrintingSettings GetPrinterSettings(
+      const String& printer_name) const override;
+  PrintDialogResult ShowPrintDialog(bool has_selection) override;
 
  private slots:
   void FontChanged(const QFont& font);
