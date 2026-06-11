@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include <vector>
 
 #include "dawn/common/GPUInfo.h"
@@ -93,19 +98,19 @@ class MultisampledInterpolationTest : public DawnTest {
 
                     fn u32ToRGBAUnorm(u: u32) -> vec4f {
                         return vec4f(
-                        f32((u >> 24) & 0xFF) / 255.0,
-                        f32((u >> 16) & 0xFF) / 255.0,
-                        f32((u >>  8) & 0xFF) / 255.0,
-                        f32((u >>  0) & 0xFF) / 255.0,
+                            f32((u >> 24) & 0xFF) / 255.0,
+                            f32((u >> 16) & 0xFF) / 255.0,
+                            f32((u >>  8) & 0xFF) / 255.0,
+                            f32((u >>  0) & 0xFF) / 255.0,
                         );
                     }
 
                     @fragment fn fs(fin: FragmentIn) -> FragOut {
                         var f: FragOut;
                         var v = fin.position;
-                       // Use of sample_index forces sample behavior
-                        if(fin.sample_index == 3u){
-                          v = vec4f(1,1,1,1);
+                        // Use of sample_index forces sample behavior
+                        if (fin.sample_index == 3u) {
+                            v = vec4f(1.0, 1.0, 1.0, 1.0);
                         }
                         let u = bitcast<vec4u>(v);
                         f.out0 = u32ToRGBAUnorm(u[0]);
@@ -172,13 +177,6 @@ class MultisampledInterpolationTest : public DawnTest {
 
 TEST_P(MultisampledInterpolationTest, SamplePositions) {
     DAWN_TEST_UNSUPPORTED_IF(IsCompatibilityMode());
-
-    // TODO(crbug.com/40238674): Fails on Pixel 10 gles.
-    DAWN_SUPPRESS_TEST_IF(IsImgTec() && IsVulkan());
-
-    // Swiftshader does not work. Unknown reason.
-    DAWN_TEST_UNSUPPORTED_IF(IsSwiftshader());
-    DAWN_TEST_UNSUPPORTED_IF(IsANGLESwiftShader());
 
     CreatePipelines();
 

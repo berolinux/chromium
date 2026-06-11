@@ -483,21 +483,33 @@ YNN_ALWAYS_INLINE s8x16 operator~(s8x16 a) { return s8x16{wasm_v128_not(a.v)}; }
 YNN_ALWAYS_INLINE f32x4 min(f32x4 a, f32x4 b) {
   return f32x4{wasm_f32x4_min(a.v, b.v)};
 }
+YNN_ALWAYS_INLINE u16x8 min(u16x8 a, u16x8 b) {
+  return u16x8{wasm_u16x8_min(a.v, b.v)};
+}
 YNN_ALWAYS_INLINE s16x8 min(s16x8 a, s16x8 b) {
   return s16x8{wasm_i16x8_min(a.v, b.v)};
 }
 YNN_ALWAYS_INLINE u8x16 min(u8x16 a, u8x16 b) {
   return u8x16{wasm_u8x16_min(a.v, b.v)};
 }
+YNN_ALWAYS_INLINE s8x16 min(s8x16 a, s8x16 b) {
+  return s8x16{wasm_i8x16_min(a.v, b.v)};
+}
 
 YNN_ALWAYS_INLINE f32x4 max(f32x4 a, f32x4 b) {
   return f32x4{wasm_f32x4_max(a.v, b.v)};
+}
+YNN_ALWAYS_INLINE u16x8 max(u16x8 a, u16x8 b) {
+  return u16x8{wasm_u16x8_max(a.v, b.v)};
 }
 YNN_ALWAYS_INLINE s16x8 max(s16x8 a, s16x8 b) {
   return s16x8{wasm_i16x8_max(a.v, b.v)};
 }
 YNN_ALWAYS_INLINE u8x16 max(u8x16 a, u8x16 b) {
   return u8x16{wasm_u8x16_max(a.v, b.v)};
+}
+YNN_ALWAYS_INLINE s8x16 max(s8x16 a, s8x16 b) {
+  return s8x16{wasm_i8x16_max(a.v, b.v)};
 }
 
 YNN_ALWAYS_INLINE f32x4 abs(f32x4 a) { return f32x4{wasm_f32x4_abs(a.v)}; }
@@ -586,6 +598,180 @@ YNN_ALWAYS_INLINE u8x16 round_float_to_int(f32x16 f, uint8_t) {
   const v128_t i01_16 = wasm_i16x8_narrow_i32x4(i0, i1);
   const v128_t i23_16 = wasm_i16x8_narrow_i32x4(i2, i3);
   return u8x16{wasm_u8x16_narrow_i16x8(i01_16, i23_16)};
+}
+
+YNN_ALWAYS_INLINE int8_t horizontal_max(s8x16 a) {
+  v128_t max =
+      wasm_i8x16_max(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  max = wasm_i8x16_max(max, wasm_v8x16_shuffle(max, max, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  max = wasm_i8x16_max(max, wasm_v8x16_shuffle(max, max, 2, 3, 0, 1, 6, 7, 4, 5,
+                                               10, 11, 8, 9, 14, 15, 12, 13));
+  max = wasm_i8x16_max(max, wasm_v8x16_shuffle(max, max, 1, 0, 3, 2, 5, 4, 7, 6,
+                                               9, 8, 11, 10, 13, 12, 15, 14));
+  return wasm_i8x16_extract_lane(max, 0);
+}
+YNN_ALWAYS_INLINE uint8_t horizontal_max(u8x16 a) {
+  v128_t max =
+      wasm_u8x16_max(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  max = wasm_u8x16_max(max, wasm_v8x16_shuffle(max, max, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  max = wasm_u8x16_max(max, wasm_v8x16_shuffle(max, max, 2, 3, 0, 1, 6, 7, 4, 5,
+                                               10, 11, 8, 9, 14, 15, 12, 13));
+  max = wasm_u8x16_max(max, wasm_v8x16_shuffle(max, max, 1, 0, 3, 2, 5, 4, 7, 6,
+                                               9, 8, 11, 10, 13, 12, 15, 14));
+  return wasm_u8x16_extract_lane(max, 0);
+}
+YNN_ALWAYS_INLINE int16_t horizontal_max(s16x8 a) {
+  v128_t max =
+      wasm_i16x8_max(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  max = wasm_i16x8_max(max, wasm_v8x16_shuffle(max, max, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  max = wasm_i16x8_max(max, wasm_v8x16_shuffle(max, max, 2, 3, 0, 1, 6, 7, 4, 5,
+                                               10, 11, 8, 9, 14, 15, 12, 13));
+  return wasm_i16x8_extract_lane(max, 0);
+}
+YNN_ALWAYS_INLINE int32_t horizontal_max(s32x4 a) {
+  v128_t max =
+      wasm_i32x4_max(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  max = wasm_i32x4_max(max, wasm_v8x16_shuffle(max, max, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  return wasm_i32x4_extract_lane(max, 0);
+}
+YNN_ALWAYS_INLINE float horizontal_max(f32x4 a) {
+  v128_t max =
+      wasm_f32x4_max(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  max = wasm_f32x4_max(max, wasm_v8x16_shuffle(max, max, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  return wasm_f32x4_extract_lane(max, 0);
+}
+YNN_ALWAYS_INLINE int8_t horizontal_min(s8x16 a) {
+  v128_t min =
+      wasm_i8x16_min(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  min = wasm_i8x16_min(min, wasm_v8x16_shuffle(min, min, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  min = wasm_i8x16_min(min, wasm_v8x16_shuffle(min, min, 2, 3, 0, 1, 6, 7, 4, 5,
+                                               10, 11, 8, 9, 14, 15, 12, 13));
+  min = wasm_i8x16_min(min, wasm_v8x16_shuffle(min, min, 1, 0, 3, 2, 5, 4, 7, 6,
+                                               9, 8, 11, 10, 13, 12, 15, 14));
+  return wasm_i8x16_extract_lane(min, 0);
+}
+YNN_ALWAYS_INLINE uint8_t horizontal_min(u8x16 a) {
+  v128_t min =
+      wasm_u8x16_min(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  min = wasm_u8x16_min(min, wasm_v8x16_shuffle(min, min, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  min = wasm_u8x16_min(min, wasm_v8x16_shuffle(min, min, 2, 3, 0, 1, 6, 7, 4, 5,
+                                               10, 11, 8, 9, 14, 15, 12, 13));
+  min = wasm_u8x16_min(min, wasm_v8x16_shuffle(min, min, 1, 0, 3, 2, 5, 4, 7, 6,
+                                               9, 8, 11, 10, 13, 12, 15, 14));
+  return wasm_u8x16_extract_lane(min, 0);
+}
+YNN_ALWAYS_INLINE int16_t horizontal_min(s16x8 a) {
+  v128_t min =
+      wasm_i16x8_min(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  min = wasm_i16x8_min(min, wasm_v8x16_shuffle(min, min, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  min = wasm_i16x8_min(min, wasm_v8x16_shuffle(min, min, 2, 3, 0, 1, 6, 7, 4, 5,
+                                               10, 11, 8, 9, 14, 15, 12, 13));
+  return wasm_i16x8_extract_lane(min, 0);
+}
+YNN_ALWAYS_INLINE int32_t horizontal_min(s32x4 a) {
+  v128_t min =
+      wasm_i32x4_min(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  min = wasm_i32x4_min(min, wasm_v8x16_shuffle(min, min, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  return wasm_i32x4_extract_lane(min, 0);
+}
+YNN_ALWAYS_INLINE float horizontal_min(f32x4 a) {
+  v128_t min =
+      wasm_f32x4_min(a.v, wasm_v8x16_shuffle(a.v, a.v, 8, 9, 10, 11, 12, 13, 14,
+                                             15, 0, 1, 2, 3, 4, 5, 6, 7));
+  min = wasm_f32x4_min(min, wasm_v8x16_shuffle(min, min, 4, 5, 6, 7, 0, 1, 2, 3,
+                                               12, 13, 14, 15, 8, 9, 10, 11));
+  return wasm_f32x4_extract_lane(min, 0);
+}
+
+namespace internal {
+
+// These are helpers for implementing interleave/transpose.
+YNN_ALWAYS_INLINE v128_t unpacklo_x32x4(v128_t a, v128_t b) {
+  return wasm_v32x4_shuffle(a, b, 0, 4, 1, 5);
+}
+YNN_ALWAYS_INLINE v128_t unpackhi_x32x4(v128_t a, v128_t b) {
+  return wasm_v32x4_shuffle(a, b, 2, 6, 3, 7);
+}
+
+YNN_ALWAYS_INLINE v128_t unpacklo_x8x16(v128_t a, v128_t b) {
+  return wasm_v8x16_shuffle(a, b, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6,
+                            22, 7, 23);
+}
+YNN_ALWAYS_INLINE v128_t unpackhi_x8x16(v128_t a, v128_t b) {
+  return wasm_v8x16_shuffle(a, b, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29,
+                            14, 30, 15, 31);
+}
+
+YNN_ALWAYS_INLINE v128_t movehl(v128_t a, v128_t b) {
+  return wasm_v32x4_shuffle(a, b, 6, 7, 2, 3);
+}
+YNN_ALWAYS_INLINE v128_t movelh(v128_t a, v128_t b) {
+  return wasm_v32x4_shuffle(a, b, 0, 1, 4, 5);
+}
+
+}  // namespace internal
+
+YNN_ALWAYS_INLINE std::tuple<u8x16, u8x16> interleave(
+    std::integral_constant<size_t, 64>, u8x16 x0, u8x16 x1) {
+  return {u8x16{internal::movelh(x0.v, x1.v)},
+          u8x16{internal::movehl(x1.v, x0.v)}};
+}
+YNN_ALWAYS_INLINE std::tuple<u8x16, u8x16> interleave(
+    std::integral_constant<size_t, 32>, u8x16 x0, u8x16 x1) {
+  return {u8x16{internal::unpacklo_x32x4(x0.v, x1.v)},
+          u8x16{internal::unpackhi_x32x4(x0.v, x1.v)}};
+}
+YNN_ALWAYS_INLINE std::tuple<u8x16, u8x16> interleave(
+    std::integral_constant<size_t, 16>, u8x16 x0, u8x16 x1) {
+  return {u8x16{wasm_v16x8_shuffle(x0.v, x1.v, 0, 8, 1, 9, 2, 10, 3, 11)},
+          u8x16{wasm_v16x8_shuffle(x0.v, x1.v, 4, 12, 5, 13, 6, 14, 7, 15)}};
+}
+YNN_ALWAYS_INLINE std::tuple<u8x16, u8x16> interleave(
+    std::integral_constant<size_t, 8>, u8x16 x0, u8x16 x1) {
+  return {u8x16{internal::unpacklo_x8x16(x0.v, x1.v)},
+          u8x16{internal::unpackhi_x8x16(x0.v, x1.v)}};
+}
+YNN_ALWAYS_INLINE std::tuple<u8x16, u8x16> interleave(
+    std::integral_constant<size_t, 4>, u8x16 x0, u8x16 x1) {
+  v128_t mask = wasm_i8x16_splat(0xf0);
+  v128_t x1_shl = wasm_i8x16_shl(x1.v, 4);
+  v128_t x0_shr = wasm_u8x16_shr(x0.v, 4);
+  u8x16 t0{wasm_v128_bitselect(x1_shl, x0.v, mask)};
+  u8x16 t1{wasm_v128_bitselect(x1.v, x0_shr, mask)};
+  return interleave(std::integral_constant<size_t, 8>{}, t0, t1);
+}
+
+template <typename T>
+YNN_ALWAYS_INLINE std::array<vec<T, 4>, 4> transpose(
+    std::array<vec<T, 4>, 4> x) {
+  vec<T, 4> t0{internal::unpacklo_x32x4(x[0].v, x[1].v)};
+  vec<T, 4> t1{internal::unpacklo_x32x4(x[2].v, x[3].v)};
+  vec<T, 4> t2{internal::unpackhi_x32x4(x[0].v, x[1].v)};
+  vec<T, 4> t3{internal::unpackhi_x32x4(x[2].v, x[3].v)};
+  return {{
+      vec<T, 4>{internal::movelh(t0.v, t1.v)},
+      vec<T, 4>{internal::movehl(t1.v, t0.v)},
+      vec<T, 4>{internal::movelh(t2.v, t3.v)},
+      vec<T, 4>{internal::movehl(t3.v, t2.v)},
+  }};
 }
 
 }  // namespace simd

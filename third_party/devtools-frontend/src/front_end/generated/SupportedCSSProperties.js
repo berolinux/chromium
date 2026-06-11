@@ -420,10 +420,10 @@ export const generatedProperties = [
    "column-height",
    "column-rule-break",
    "column-rule-color",
-   "column-rule-edge-inset-end",
-   "column-rule-edge-inset-start",
-   "column-rule-interior-inset-end",
-   "column-rule-interior-inset-start",
+   "column-rule-inset-cap-end",
+   "column-rule-inset-cap-start",
+   "column-rule-inset-junction-end",
+   "column-rule-inset-junction-start",
    "column-rule-style",
    "column-rule-visibility-items",
    "column-rule-width",
@@ -469,6 +469,7 @@ export const generatedProperties = [
    "flex-basis",
    "flex-direction",
    "flex-grow",
+   "flex-line-count",
    "flex-shrink",
    "flex-wrap",
    "float",
@@ -512,6 +513,7 @@ export const generatedProperties = [
    "grid-template-areas",
    "grid-template-columns",
    "grid-template-rows",
+   "hanging-punctuation",
    "hash",
    "height",
    "hostname",
@@ -651,10 +653,10 @@ export const generatedProperties = [
    "row-gap",
    "row-rule-break",
    "row-rule-color",
-   "row-rule-edge-inset-end",
-   "row-rule-edge-inset-start",
-   "row-rule-interior-inset-end",
-   "row-rule-interior-inset-start",
+   "row-rule-inset-cap-end",
+   "row-rule-inset-cap-start",
+   "row-rule-inset-junction-end",
+   "row-rule-inset-junction-start",
    "row-rule-style",
    "row-rule-visibility-items",
    "row-rule-width",
@@ -729,6 +731,7 @@ export const generatedProperties = [
    "text-decoration-color",
    "text-decoration-line",
    "text-decoration-skip-ink",
+   "text-decoration-skip-spaces",
    "text-decoration-style",
    "text-decoration-thickness",
    "text-emphasis-color",
@@ -1073,7 +1076,7 @@ export const generatedProperties = [
  {
   "inherited": true,
   "keywords": [
-   "auto",
+   "ellipsis",
    "no-ellipsis"
   ],
   "name": "block-ellipsis"
@@ -1741,68 +1744,68 @@ export const generatedProperties = [
  },
  {
   "longhands": [
-   "column-rule-edge-inset-start",
-   "column-rule-edge-inset-end"
-  ],
-  "name": "column-rule-edge-inset"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "column-rule-edge-inset-end"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "column-rule-edge-inset-start"
- },
- {
-  "longhands": [
-   "column-rule-edge-inset-start",
-   "column-rule-edge-inset-end",
-   "column-rule-interior-inset-start",
-   "column-rule-interior-inset-end"
+   "column-rule-inset-cap-start",
+   "column-rule-inset-cap-end",
+   "column-rule-inset-junction-start",
+   "column-rule-inset-junction-end"
   ],
   "name": "column-rule-inset"
  },
  {
   "longhands": [
-   "column-rule-edge-inset-end",
-   "column-rule-interior-inset-end"
+   "column-rule-inset-cap-start",
+   "column-rule-inset-cap-end"
+  ],
+  "name": "column-rule-inset-cap"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "column-rule-inset-cap-end"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "column-rule-inset-cap-start"
+ },
+ {
+  "longhands": [
+   "column-rule-inset-cap-end",
+   "column-rule-inset-junction-end"
   ],
   "name": "column-rule-inset-end"
  },
  {
   "longhands": [
-   "column-rule-edge-inset-start",
-   "column-rule-interior-inset-start"
+   "column-rule-inset-junction-start",
+   "column-rule-inset-junction-end"
   ],
-  "name": "column-rule-inset-start"
+  "name": "column-rule-inset-junction"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "column-rule-inset-junction-end"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "column-rule-inset-junction-start"
  },
  {
   "longhands": [
-   "column-rule-interior-inset-start",
-   "column-rule-interior-inset-end"
+   "column-rule-inset-cap-start",
+   "column-rule-inset-junction-start"
   ],
-  "name": "column-rule-interior-inset"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "column-rule-interior-inset-end"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "column-rule-interior-inset-start"
+  "name": "column-rule-inset-start"
  },
  {
   "keywords": [
@@ -1823,7 +1826,7 @@ export const generatedProperties = [
   "inherited": false,
   "keywords": [
    "all",
-   "auto",
+   "normal",
    "around",
    "between"
   ],
@@ -1942,7 +1945,7 @@ export const generatedProperties = [
  },
  {
   "keywords": [
-   "auto",
+   "normal",
    "collapse",
    "-webkit-legacy"
   ],
@@ -2305,6 +2308,9 @@ export const generatedProperties = [
  },
  {
   "name": "flex-grow"
+ },
+ {
+  "name": "flex-line-count"
  },
  {
   "name": "flex-shrink"
@@ -2777,6 +2783,16 @@ export const generatedProperties = [
    "none"
   ],
   "name": "grid-template-rows"
+ },
+ {
+  "inherited": true,
+  "keywords": [
+   "none",
+   "first",
+   "last",
+   "allow-end"
+  ],
+  "name": "hanging-punctuation"
  },
  {
   "name": "hash"
@@ -3482,6 +3498,7 @@ export const generatedProperties = [
  {
   "keywords": [
    "auto",
+   "chain",
    "contain",
    "none"
   ],
@@ -3490,6 +3507,7 @@ export const generatedProperties = [
  {
   "keywords": [
    "auto",
+   "chain",
    "contain",
    "none"
   ],
@@ -3822,68 +3840,68 @@ export const generatedProperties = [
  },
  {
   "longhands": [
-   "row-rule-edge-inset-start",
-   "row-rule-edge-inset-end"
-  ],
-  "name": "row-rule-edge-inset"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "row-rule-edge-inset-end"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "row-rule-edge-inset-start"
- },
- {
-  "longhands": [
-   "row-rule-edge-inset-start",
-   "row-rule-edge-inset-end",
-   "row-rule-interior-inset-start",
-   "row-rule-interior-inset-end"
+   "row-rule-inset-cap-start",
+   "row-rule-inset-cap-end",
+   "row-rule-inset-junction-start",
+   "row-rule-inset-junction-end"
   ],
   "name": "row-rule-inset"
  },
  {
   "longhands": [
-   "row-rule-edge-inset-end",
-   "row-rule-interior-inset-end"
+   "row-rule-inset-cap-start",
+   "row-rule-inset-cap-end"
+  ],
+  "name": "row-rule-inset-cap"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "row-rule-inset-cap-end"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "row-rule-inset-cap-start"
+ },
+ {
+  "longhands": [
+   "row-rule-inset-cap-end",
+   "row-rule-inset-junction-end"
   ],
   "name": "row-rule-inset-end"
  },
  {
   "longhands": [
-   "row-rule-edge-inset-start",
-   "row-rule-interior-inset-start"
+   "row-rule-inset-junction-start",
+   "row-rule-inset-junction-end"
   ],
-  "name": "row-rule-inset-start"
+  "name": "row-rule-inset-junction"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "row-rule-inset-junction-end"
+ },
+ {
+  "inherited": false,
+  "keywords": [
+   "overlap-join"
+  ],
+  "name": "row-rule-inset-junction-start"
  },
  {
   "longhands": [
-   "row-rule-interior-inset-start",
-   "row-rule-interior-inset-end"
+   "row-rule-inset-cap-start",
+   "row-rule-inset-junction-start"
   ],
-  "name": "row-rule-interior-inset"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "row-rule-interior-inset-end"
- },
- {
-  "inherited": false,
-  "keywords": [
-   "overlap-join"
-  ],
-  "name": "row-rule-interior-inset-start"
+  "name": "row-rule-inset-start"
  },
  {
   "keywords": [
@@ -3904,7 +3922,7 @@ export const generatedProperties = [
   "inherited": false,
   "keywords": [
    "all",
-   "auto",
+   "normal",
    "around",
    "between"
   ],
@@ -3932,7 +3950,7 @@ export const generatedProperties = [
   "inherited": true,
   "keywords": [
    "auto",
-   "none"
+   "spaces"
   ],
   "name": "ruby-overhang"
  },
@@ -3971,52 +3989,52 @@ export const generatedProperties = [
  },
  {
   "longhands": [
-   "row-rule-edge-inset-start",
-   "row-rule-edge-inset-end",
-   "column-rule-edge-inset-start",
-   "column-rule-edge-inset-end"
-  ],
-  "name": "rule-edge-inset"
- },
- {
-  "longhands": [
-   "row-rule-edge-inset-start",
-   "row-rule-edge-inset-end",
-   "row-rule-interior-inset-start",
-   "row-rule-interior-inset-end",
-   "column-rule-edge-inset-start",
-   "column-rule-edge-inset-end",
-   "column-rule-interior-inset-start",
-   "column-rule-interior-inset-end"
+   "row-rule-inset-cap-start",
+   "row-rule-inset-cap-end",
+   "row-rule-inset-junction-start",
+   "row-rule-inset-junction-end",
+   "column-rule-inset-cap-start",
+   "column-rule-inset-cap-end",
+   "column-rule-inset-junction-start",
+   "column-rule-inset-junction-end"
   ],
   "name": "rule-inset"
  },
  {
   "longhands": [
-   "column-rule-edge-inset-end",
-   "column-rule-interior-inset-end",
-   "row-rule-edge-inset-end",
-   "row-rule-interior-inset-end"
+   "row-rule-inset-cap-start",
+   "row-rule-inset-cap-end",
+   "column-rule-inset-cap-start",
+   "column-rule-inset-cap-end"
+  ],
+  "name": "rule-inset-cap"
+ },
+ {
+  "longhands": [
+   "column-rule-inset-cap-end",
+   "column-rule-inset-junction-end",
+   "row-rule-inset-cap-end",
+   "row-rule-inset-junction-end"
   ],
   "name": "rule-inset-end"
  },
  {
   "longhands": [
-   "column-rule-edge-inset-start",
-   "column-rule-interior-inset-start",
-   "row-rule-edge-inset-start",
-   "row-rule-interior-inset-start"
+   "row-rule-inset-junction-start",
+   "row-rule-inset-junction-end",
+   "column-rule-inset-junction-start",
+   "column-rule-inset-junction-end"
   ],
-  "name": "rule-inset-start"
+  "name": "rule-inset-junction"
  },
  {
   "longhands": [
-   "row-rule-interior-inset-start",
-   "row-rule-interior-inset-end",
-   "column-rule-interior-inset-start",
-   "column-rule-interior-inset-end"
+   "column-rule-inset-cap-start",
+   "column-rule-inset-junction-start",
+   "row-rule-inset-cap-start",
+   "row-rule-inset-junction-start"
   ],
-  "name": "rule-interior-inset"
+  "name": "rule-inset-start"
  },
  {
   "inherited": false,
@@ -4510,6 +4528,16 @@ export const generatedProperties = [
    "all"
   ],
   "name": "text-decoration-skip-ink"
+ },
+ {
+  "inherited": true,
+  "keywords": [
+   "none",
+   "start",
+   "end",
+   "all"
+  ],
+  "name": "text-decoration-skip-spaces"
  },
  {
   "keywords": [
@@ -5296,7 +5324,7 @@ export const generatedPropertyValues = {
  },
  "block-ellipsis": {
   "values": [
-   "auto",
+   "ellipsis",
    "no-ellipsis"
   ]
  },
@@ -5626,22 +5654,22 @@ export const generatedPropertyValues = {
    "currentcolor"
   ]
  },
- "column-rule-edge-inset-end": {
+ "column-rule-inset-cap-end": {
   "values": [
    "overlap-join"
   ]
  },
- "column-rule-edge-inset-start": {
+ "column-rule-inset-cap-start": {
   "values": [
    "overlap-join"
   ]
  },
- "column-rule-interior-inset-end": {
+ "column-rule-inset-junction-end": {
   "values": [
    "overlap-join"
   ]
  },
- "column-rule-interior-inset-start": {
+ "column-rule-inset-junction-start": {
   "values": [
    "overlap-join"
   ]
@@ -5663,7 +5691,7 @@ export const generatedPropertyValues = {
  "column-rule-visibility-items": {
   "values": [
    "all",
-   "auto",
+   "normal",
    "around",
    "between"
   ]
@@ -5739,7 +5767,7 @@ export const generatedPropertyValues = {
  },
  "continue": {
   "values": [
-   "auto",
+   "normal",
    "collapse",
    "-webkit-legacy"
   ]
@@ -6244,6 +6272,14 @@ export const generatedPropertyValues = {
    "none"
   ]
  },
+ "hanging-punctuation": {
+  "values": [
+   "none",
+   "first",
+   "last",
+   "allow-end"
+  ]
+ },
  "height": {
   "values": [
    "auto",
@@ -6616,6 +6652,7 @@ export const generatedPropertyValues = {
  "overscroll-behavior-x": {
   "values": [
    "auto",
+   "chain",
    "contain",
    "none"
   ]
@@ -6623,6 +6660,7 @@ export const generatedPropertyValues = {
  "overscroll-behavior-y": {
   "values": [
    "auto",
+   "chain",
    "contain",
    "none"
   ]
@@ -6787,22 +6825,22 @@ export const generatedPropertyValues = {
    "currentcolor"
   ]
  },
- "row-rule-edge-inset-end": {
+ "row-rule-inset-cap-end": {
   "values": [
    "overlap-join"
   ]
  },
- "row-rule-edge-inset-start": {
+ "row-rule-inset-cap-start": {
   "values": [
    "overlap-join"
   ]
  },
- "row-rule-interior-inset-end": {
+ "row-rule-inset-junction-end": {
   "values": [
    "overlap-join"
   ]
  },
- "row-rule-interior-inset-start": {
+ "row-rule-inset-junction-start": {
   "values": [
    "overlap-join"
   ]
@@ -6824,7 +6862,7 @@ export const generatedPropertyValues = {
  "row-rule-visibility-items": {
   "values": [
    "all",
-   "auto",
+   "normal",
    "around",
    "between"
   ]
@@ -6847,7 +6885,7 @@ export const generatedPropertyValues = {
  "ruby-overhang": {
   "values": [
    "auto",
-   "none"
+   "spaces"
   ]
  },
  "ruby-position": {
@@ -7106,6 +7144,14 @@ export const generatedPropertyValues = {
   "values": [
    "none",
    "auto",
+   "all"
+  ]
+ },
+ "text-decoration-skip-spaces": {
+  "values": [
+   "none",
+   "start",
+   "end",
    "all"
   ]
  },

@@ -45,8 +45,19 @@ export class OmniboxAimAppElement extends CrLitElement {
       composeboxForkEnabled_: {type: Boolean},
       searchboxLayoutMode_: {type: String},
       hasAllowedInputs_: {type: Boolean},
-      energyEffectEnabled_: {type: Boolean, reflect: true},
-      energyEffectAnimationEnabled_: {type: Boolean, reflect: true},
+      caretAnimationsEnabled_: {type: Boolean},
+      disableComposeboxAnimation_: {type: Boolean},
+      energyEffectEnabled_: {
+        type: Boolean,
+        reflect: true,
+      },
+      energyEffectAnimationEnabled_: {
+        type: Boolean,
+        reflect: true,
+      },
+      disableVoiceSearchAnimation_: {type: Boolean},
+      usePecApi_: {type: Boolean},
+      isOblongShape_: {type: Boolean},
     };
   }
 
@@ -55,11 +66,13 @@ export class OmniboxAimAppElement extends CrLitElement {
   protected accessor searchboxLayoutMode_: string =
       loadTimeData.getString('searchboxLayoutMode');
   protected accessor hasAllowedInputs_: boolean = false;
-  protected disableCaretColorAnimation_: boolean =
-      loadTimeData.getBoolean('caretColorAnimationDisabled');
-  protected disableComposeboxAnimation_: boolean =
+  protected accessor disableComposeboxAnimation_: boolean =
       loadTimeData.getBoolean('composeboxAnimationDisabled');
-  protected caretAnimationsEnabled_: boolean =
+  // Voice search animation is disabled outside of voice coherence.
+  protected accessor disableVoiceSearchAnimation_: boolean =
+      !loadTimeData.getBoolean('voiceSearchCoherenceComposeboxesEnabled');
+
+  protected accessor caretAnimationsEnabled_: boolean =
       loadTimeData.getBoolean('caretAnimationEnabled');
   protected accessor energyEffectEnabled_: boolean =
       loadTimeData.getBoolean('energyEffectEnabled');
@@ -68,6 +81,10 @@ export class OmniboxAimAppElement extends CrLitElement {
   // across all surfaces (= Nextbox, Omnibox, and Realbox).
   protected accessor energyEffectAnimationEnabled_: boolean =
       loadTimeData.getBoolean('energyEffectEnabled');
+  protected accessor usePecApi_: boolean =
+      loadTimeData.getBoolean('contextualMenuUsePecApi');
+  protected accessor isOblongShape_: boolean =
+      loadTimeData.getBoolean('contextButtonShapeIsOblong');
 
   private eventTracker_ = new EventTracker();
   private pageHandler_: PageHandlerInterface;

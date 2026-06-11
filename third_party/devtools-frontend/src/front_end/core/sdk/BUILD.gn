@@ -164,7 +164,6 @@ ts_library("unittests") {
     "EmulationModel.test.ts",
     "EnhancedTracesParser.test.ts",
     "FrameManager.test.ts",
-    "NetworkManager.test.ts",
     "NetworkRequest.test.ts",
     "OverlayColorGenerator.test.ts",
     "OverlayModel.test.ts",
@@ -176,7 +175,6 @@ ts_library("unittests") {
     "ScopeTreeCache.test.ts",
     "ScreenCaptureModel.test.ts",
     "Script.test.ts",
-    "ServerSentEventsProtocol.test.ts",
     "ServerTiming.test.ts",
     "ServiceWorkerCacheModel.test.ts",
     "ServiceWorkerManager.test.ts",
@@ -212,8 +210,10 @@ devtools_foundation_module("foundation_unittests") {
 
   sources = [
     "DebuggerModel.test.ts",
+    "NetworkManager.test.ts",
     "PageResourceLoader.test.ts",
     "RuntimeModel.test.ts",
+    "ServerSentEventsProtocol.test.ts",
     "Target.test.ts",
     "TargetManager.test.ts",
   ]

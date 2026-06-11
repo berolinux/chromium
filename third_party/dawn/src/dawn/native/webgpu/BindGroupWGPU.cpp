@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/webgpu/BindGroupWGPU.h"
 
 #include <vector>
@@ -228,7 +233,7 @@ MaybeError BindGroup::CaptureCreationParameters(CaptureContext& captureContext) 
                 schema::BindGroupEntryTypeBufferBinding data{{
                     .binding = binding,
                     .data{{
-                        .bufferId = captureContext.GetId(entry.buffer.get()),
+                        .bufferId = captureContext.GetId(entry.buffer),
                         .offset = entry.offset,
                         .size = entry.size,
                     }},
@@ -284,7 +289,7 @@ MaybeError BindGroup::CaptureCreationParameters(CaptureContext& captureContext) 
                 }};
                 Serialize(captureContext, data);
             },
-            [&](const auto& info) { DAWN_CHECK(false); });
+            [&](const auto& info) { DAWN_UNREACHABLE(); });
     }
 
     return {};

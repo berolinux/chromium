@@ -29,7 +29,7 @@ package(
         # "//litert/runtime:__pkg__",
         # "//litert/runtime/accelerators:__subpackages__",
         # "//litert/runtime/dispatch:__subpackages__",
-        # "//litert/vendors/c:__subpackages__",
+        # "//litert/vendors:__subpackages__",
         # "//litert/kotlin:__subpackages__",
         # "//third_party/odml/litert/ml_drift/delegate:__subpackages__",
         # "//third_party/odml/infra/ml_drift_delegate:__subpackages__",
@@ -100,6 +100,54 @@ cc_library(
 )
 
 cc_library(
+    name = "litert_compiler_context_header",
+    hdrs = ["litert_compiler_context.h"],
+    visibility = [
+        "//litert/cc:__subpackages__",
+        "//litert/compiler:__subpackages__",
+        "//litert/vendors:__subpackages__",
+    ],
+    deps = [
+        "//litert/c:litert_common",
+        "//litert/c:litert_model_types",
+        "//litert/c:litert_op_code",
+    ],
+)
+
+cc_library(
+    name = "litert_compiler_context",
+    srcs = ["litert_compiler_context.cc"],
+    hdrs = ["litert_compiler_context.h"],
+    visibility = ["//litert:litert_internal_users"],
+    deps = [
+        "//litert/c:litert_common",
+        "//litert/c:litert_model",
+        "//litert/c:litert_model_types",
+        "//litert/c:litert_op_code",
+        "//litert/c:litert_op_options",
+        "//litert/c:litert_opaque_options",
+        "//litert/c:litert_options",
+    ],
+)
+
+cc_library(
+    name = "litert_compiler_context_testonly",
+    testonly = 1,
+    hdrs = ["litert_compiler_context.h"],
+    visibility = ["//litert:litert_public"],
+    deps = [
+        ":litert_compiler_context",
+        "//litert/c:litert_common",
+        "//litert/c:litert_model",
+        "//litert/c:litert_model_types",
+        "//litert/c:litert_op_code",
+        "//litert/c:litert_op_options",
+        "//litert/c:litert_opaque_options",
+        "//litert/c:litert_options",
+    ],
+)
+
+cc_library(
     name = "litert_runtime_context_header",
     hdrs = ["litert_runtime_context.h"],
     deps = [
@@ -122,6 +170,7 @@ cc_library(
     hdrs = ["litert_runtime_context.h"],
     visibility = [
         "//litert/runtime:__pkg__",
+        "//litert/vendors:__subpackages__",
         "//third_party/odml/litert/weight_loader:__subpackages__",
     ],
     deps = [
@@ -371,7 +420,7 @@ cc_library(
     hdrs = ["litert_logging.h"],
     compatible_with = get_compatible_with_portable(),
     linkopts = select({
-        "@org_tensorflow//tensorflow:android": ["-llog"],
+        "//litert:android": ["-llog"],
         "//conditions:default": [],
     }),
     visibility = [
@@ -390,6 +439,47 @@ cc_library(
     deps = [
         "//litert/c:litert_common",
         "@com_google_absl//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "litert_logging_helper",
+    srcs = ["litert_logging_helper.cc"],
+    hdrs = ["litert_logging_helper.h"],
+    visibility = [
+        # copybara:uncomment_begin(oss litert_lm)
+        # "//litert/runtime/accelerators/gpu:__pkg__",
+        # "//litert/vendors:__subpackages__",
+        # copybara:uncomment_end_and_comment_begin
+        "//visibility:public",
+        # copybara:comment_end
+    ],
+    deps = [
+        ":litert_logging",
+        "//litert/c:litert_any",
+        "//litert/c:litert_common",
+        "//litert/c:litert_environment_options_header",
+    ],
+)
+
+cc_library(
+    name = "litert_logging_helper_with_runtime_context",
+    srcs = ["litert_logging_helper_with_runtime_context.cc"],
+    hdrs = ["litert_logging_helper_with_runtime_context.h"],
+    visibility = [
+        # copybara:uncomment_begin(oss litert_lm)
+        # "//litert/runtime/accelerators/gpu:__pkg__",
+        # "//litert/vendors:__subpackages__",
+        # copybara:uncomment_end_and_comment_begin
+        "//visibility:public",
+        # copybara:comment_end
+    ],
+    deps = [
+        ":litert_logging",
+        ":litert_runtime_context_header",
+        "//litert/c:litert_any",
+        "//litert/c:litert_common",
+        "//litert/c:litert_environment_options_header",
     ],
 )
 
@@ -446,6 +536,21 @@ _HEADER_FILES_FOR_SHARED_LIB = [
 ]
 
 exports_files(srcs = _HEADER_FILES_FOR_SHARED_LIB)
+
+cc_library(
+    name = "litert_static_accelerator_registry",
+    srcs = ["litert_static_accelerator_registry.cc"],
+    hdrs = ["litert_static_accelerator_registry.h"],
+    visibility = [
+        "//litert/runtime/accelerators:__subpackages__",
+        "//third_party/odml/litert/ml_drift:__subpackages__",
+    ],
+    deps = [
+        ":litert_accelerator_def",
+        "//litert/c:litert_common",
+    ],
+    alwayslink = 1,
+)
 
 filegroup(
     name = "internal_headers",

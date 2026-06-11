@@ -381,6 +381,7 @@ if (DAWN_ENABLE_D3D11)
         "d3d11/Forward.h"
         "d3d11/PhysicalDeviceD3D11.h"
         "d3d11/PipelineLayoutD3D11.h"
+        "d3d11/PipelineStateTrackerD3D11.h"
         "d3d11/PlatformFunctionsD3D11.h"
         "d3d11/QuerySetD3D11.h"
         "d3d11/QueueD3D11.h"
@@ -406,6 +407,7 @@ if (DAWN_ENABLE_D3D11)
         "d3d11/DeviceInfoD3D11.cpp"
         "d3d11/PhysicalDeviceD3D11.cpp"
         "d3d11/PipelineLayoutD3D11.cpp"
+        "d3d11/PipelineStateTrackerD3D11.cpp"
         "d3d11/PlatformFunctionsD3D11.cpp"
         "d3d11/QuerySetD3D11.cpp"
         "d3d11/QueueD3D11.cpp"
@@ -589,7 +591,7 @@ endif()
 if (DAWN_ENABLE_WEBGPU_ON_WEBGPU)
     list(APPEND headers
         "${DAWN_INCLUDE_DIR}/dawn/native/WebGPUBackend.h"
-        "${DAWN_INCLUDE_DIR}/dawn/serialization/Schema.h"
+        "${DAWN_SRC_DIR}/dawn/serialization/Schema.h"
     )
     list(APPEND private_headers
         "webgpu/BackendWGPU.h"

@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/Device.h"
 
 #include <webgpu/webgpu.h>
@@ -134,7 +139,7 @@ auto GetOrCreate(ContentLessObjectCache<RefCountedT>& cache,
         }
         result = resultOrError.AcquireSuccess();
     }
-    DAWN_ASSERT(result.Get() != nullptr);
+    DAWN_CHECK(result.Get() != nullptr);
 
     bool inserted = false;
     std::tie(result, inserted) = cache.Insert(result.Get());
@@ -170,7 +175,7 @@ DeviceBase::DeviceLostEvent::~DeviceLostEvent() {
 // static
 Ref<DeviceBase::DeviceLostEvent> DeviceBase::DeviceLostEvent::Create(
     const DeviceDescriptor* descriptor) {
-    DAWN_ASSERT(descriptor != nullptr);
+    DAWN_CHECK(descriptor != nullptr);
     return AcquireRef(
         new DeviceBase::DeviceLostEvent(GetDeviceLostCallbackInfoOrDefault(ToAPI(descriptor))));
 }
@@ -178,6 +183,10 @@ Ref<DeviceBase::DeviceLostEvent> DeviceBase::DeviceLostEvent::Create(
 void DeviceBase::DeviceLostEvent::SetLost(EventManager* eventManager,
                                           wgpu::DeviceLostReason reason,
                                           std::string_view message) {
+    // If this event is already ready, don't bother overriding the cause.
+    if (IsReadyToComplete()) {
+        return;
+    }
     mReason = reason;
     mMessage = message;
     eventManager->SetFutureReady(this);
@@ -201,7 +210,8 @@ void DeviceBase::DeviceLostEvent::Complete(EventCompletionType completionType) {
     void* userdata2 = mUserdata2.ExtractAsDangling();
 
     if (mReason == wgpu::DeviceLostReason::CallbackCancelled ||
-        mReason == wgpu::DeviceLostReason::FailedCreation) {
+        mReason == wgpu::DeviceLostReason::FailedCreation ||
+        (mDevice && !mDevice->HasExternalRef())) {
         device = nullptr;
     }
     if (mCallback) {
@@ -274,9 +284,9 @@ DeviceBase::DeviceBase(AdapterBase* adapter,
       mAdapter(adapter),
       mToggles(deviceToggles),
       mNextPipelineCompatibilityToken(1) {
-    DAWN_ASSERT(descriptor);
+    DAWN_CHECK(descriptor);
 
-    DAWN_ASSERT(mLostEvent);
+    DAWN_CHECK(mLostEvent);
     mLostEvent->mDevice = this;
 
     AdapterInfo adapterInfo;
@@ -355,6 +365,7 @@ DeviceBase::DeviceBase(AdapterBase* adapter,
     }
 
     mIsImmediateErrorHandlingEnabled = IsToggleEnabled(Toggle::EnableImmediateErrorHandling);
+    mIsValidationEnabled = !IsToggleEnabled(Toggle::SkipValidation);
 
     // Generate entry point name from isolation key if provided.
     if (!cacheDesc.isolationKey.IsUndefined()) {
@@ -384,18 +395,6 @@ DeviceBase::DeviceBase(AdapterBase* adapter,
     StreamIn(&mDeviceCacheKey, kDawnVersion, hash);
 }
 
-DeviceBase::DeviceBase() : mState(State::Alive), mToggles(ToggleStage::Device) {
-    GetDefaultLimits(&mLimits, wgpu::FeatureLevel::Core);
-    EnforceLimitSpecInvariants(&mLimits, wgpu::FeatureLevel::Core);
-    mFormatTable = BuildFormatTable(this);
-
-    DeviceDescriptor desc = {};
-    desc.deviceLostCallbackInfo = {nullptr, WGPUCallbackMode_AllowSpontaneous, nullptr, nullptr,
-                                   nullptr};
-    mLostEvent = DeviceLostEvent::Create(&desc);
-    mLostEvent->mDevice = this;
-}
-
 DeviceBase::~DeviceBase() {
     // We need to explicitly release the Queue before we complete the destructor so that the
     // Queue does not get destroyed after the Device.
@@ -416,7 +415,7 @@ MaybeError DeviceBase::Initialize(const UnpackedPtr<DeviceDescriptor>& descripto
         mResourceTableDefaultResources = std::make_unique<ResourceTableDefaultResources>();
     }
 
-    DAWN_ASSERT(GetPlatform() != nullptr);
+    DAWN_CHECK(GetPlatform() != nullptr);
     mWorkerTaskPool = GetPlatform()->CreateWorkerTaskPool();
     mAsyncTaskManager = std::make_unique<AsyncTaskManager>(mWorkerTaskPool.get());
 
@@ -464,13 +463,6 @@ void DeviceBase::WillDropLastExternalRef() {
         // the lock.
         auto deviceGuard = GetGuard();
 
-        // Set DeviceLostEvent to pass a null device to the callback (which may happen in Destroy()
-        // depending on the CallbackMode). This also makes DeviceLostEvent skip unregistering the
-        // UncapturedError and Logging callbacks; they'll be unregistered later in this function.
-        if (mLostEvent) {
-            mLostEvent->mDevice = nullptr;
-        }
-
         // DeviceBase uses RefCountedWithExternalCount to break refcycles.
         //
         // DeviceBase holds multiple Refs to various API objects (pipelines, buffers, etc.) which
@@ -502,10 +494,6 @@ void DeviceBase::WillDropLastExternalRef() {
     // Drop the device's reference to the queue. Because the application dropped the last external
     // reference, it's UB if they try to get the queue from APIGetQueue().
     mQueue = nullptr;
-
-    // Reset callbacks since after dropping the last external reference, the application may have
-    // freed any device-scope memory needed to run the callback.
-    mCallbackInfos.Clear();
 
     GetInstance()->RemoveDevice(this);
 
@@ -598,14 +586,19 @@ void DeviceBase::Destroy(DestroyReason reason) {
 
     // Disconnect the device, depending on which state we are currently in.
     switch (state) {
+        // The GPU timeline was never started so we don't have to wait.
         case State::BeingCreated:
-            // The GPU timeline was never started so we don't have to wait.
+        // The GPU is no longer functional so we don't wait.
+        case State::Disconnected:
             break;
 
+        // The device is alive so we need to wait for all in-flight work.
         case State::Alive:
-            // Alive is the only state which can have GPU work happening. Wait for all of it to
-            // complete before proceeding with destruction.
-            // Ignore errors so that we can continue with destruction
+        // The device was placed in an error state as a result of unexpected errors which we can no
+        // longer recover from.
+        case State::BeingDisconnected:
+            // Wait for all GPU work to complete before proceeding with destruction.
+            // Ignore errors so that we can continue with destruction.
             IgnoreErrors(mQueue->WaitForIdleForDestruction());
 
             // Call TickImpl once last time to clean up resources
@@ -613,18 +606,8 @@ void DeviceBase::Destroy(DestroyReason reason) {
             IgnoreErrors(TickImpl());
             break;
 
-        case State::BeingDisconnected:
-            // Getting disconnected is a transient state happening in a single API call so there
-            // is always an external reference keeping the Device alive, which means the
-            // destructor cannot run while BeingDisconnected.
-            DAWN_UNREACHABLE();
-            break;
-
-        case State::Disconnected:
-            break;
-
+        // If we are already destroyed we should've skipped this work entirely.
         case State::Destroyed:
-            // If we are already destroyed we should've skipped this work entirely.
             DAWN_UNREACHABLE();
             break;
     }
@@ -632,7 +615,7 @@ void DeviceBase::Destroy(DestroyReason reason) {
     if (state != State::BeingCreated) {
         // The GPU timeline is finished.
         mQueue->AssumeCommandsComplete();
-        DAWN_ASSERT(mQueue->GetCompletedCommandSerial() >= mQueue->GetLastSubmittedCommandSerial());
+        DAWN_CHECK(mQueue->GetCompletedCommandSerial() >= mQueue->GetLastSubmittedCommandSerial());
         mQueue->Tick(mQueue->GetCompletedCommandSerial());
     }
 
@@ -697,53 +680,34 @@ void DeviceBase::HandleError(std::unique_ptr<ErrorData> error,
 
     if (type == InternalErrorType::DeviceLost) {
         mState = State::Disconnected;
-
-        // If the ErrorInjector is enabled, then the device loss might be fake and the device
-        // still be executing commands. Force a wait for idle in this case, with State being
-        // Disconnected so we can detect this case in WaitForIdleForDestruction.
-        if (ErrorInjectorEnabled()) {
-            IgnoreErrors(mQueue->WaitForIdleForDestruction());
-            IgnoreErrors(TickImpl());
-        }
-
-        // A real device lost happened. Set the state to disconnected as the device cannot be
-        // used. Also tags all commands as completed since the device stopped running.
-        mQueue->AssumeCommandsComplete();
     } else if (!(allowedErrors & type)) {
         // If we receive an error which we did not explicitly allow, assume the backend can't
-        // recover and proceed with device destruction. We first wait for all previous commands to
-        // be completed so that backend objects can be freed immediately, before handling the loss.
+        // recover and lose the device now. Cleanup for the device will be deferred until the last
+        // external reference of the device is dropped, or an explicit call to Destroy.
         error->AppendContext("handling unexpected error type %s when allowed errors are %s.", type,
                              allowedErrors);
 
-        // Move away from the Alive state so that the application cannot use this device
-        // anymore.
-        // TODO(crbug.com/dawn/831): Do we need atomics for this to become visible to other
-        // threads in a multithreaded scenario?
-        mState = State::BeingDisconnected;
+        // Transition to a non-alive state if we are currently alive so that the application can no
+        // longer use the device.
+        State prev = State::Alive;
+        mState.compare_exchange_strong(prev, State::BeingDisconnected, std::memory_order::acq_rel);
 
-        // Ignore errors so that we can continue with destruction
-        // Assume all commands are complete after WaitForIdleForDestruction (because they were)
-        IgnoreErrors(mQueue->WaitForIdleForDestruction());
-        IgnoreErrors(TickImpl());
-        mQueue->AssumeCommandsComplete();
-        mState = State::Disconnected;
-
-        // Now everything is as if the device was lost.
+        // Handle the remainder of this error as if it caused a device lost.
         type = InternalErrorType::DeviceLost;
+    }
+
+    // Re-enable validation on device loss or OOM to avoid unpredictable behaviors afterwards.
+    if (type == InternalErrorType::DeviceLost || type == InternalErrorType::OutOfMemory) {
+        mIsValidationEnabled = true;
     }
 
     const std::string messageStr = error->GetFormattedMessage();
     if (type == InternalErrorType::DeviceLost) {
-        // The device was lost, schedule the application callback's execution.
-        // Note: we don't invoke the callbacks directly here because it could cause re-entrances ->
-        // possible deadlock.
         HandleDeviceLost(lostReason, messageStr);
-        mQueue->HandleDeviceLoss();
 
-        // TODO(crbug.com/dawn/826): Cancel the tasks that are in flight if possible.
-        mAsyncTaskManager->WaitAllPendingTasks();
-        mCallbackTaskManager->HandleDeviceLoss();
+        // TODO(crbug.com/42240994): Remove this once we no longer need the CallbackTaskManager.
+        mQueue->HandleDeviceLoss();
+        return;
     }
 
     // Pass the error to the error scope stack and call the uncaptured error callback
@@ -752,13 +716,12 @@ void DeviceBase::HandleError(std::unique_ptr<ErrorData> error,
     if (forwardToErrorScope == ForwardToErrorScope::Yes) {
         captured = GetErrorScopeStack()->HandleError(ToWGPUErrorType(type), messageStr);
     }
-    if (captured || mState != State::Alive) {
-        return;
-    }
 
-    auto device = ToAPI(this);
-    mCallbackInfos.CallErrorCallback(&device, ToAPI(ToWGPUErrorType(type)),
-                                     ToOutputStringView(messageStr));
+    if (!captured) {
+        auto device = ToAPI(this);
+        mCallbackInfos.CallErrorCallback(&device, ToAPI(ToWGPUErrorType(type)),
+                                         ToOutputStringView(messageStr));
+    }
 }
 
 void DeviceBase::HandleErrorGeneratingAsyncTask(Ref<ErrorGeneratingAsyncTask> task,
@@ -792,7 +755,7 @@ void DeviceBase::HandleErrorGeneratingAsyncTask(Ref<ErrorGeneratingAsyncTask> ta
 
 void DeviceBase::ConsumeError(std::unique_ptr<ErrorData> error,
                               InternalErrorType additionalAllowedErrors) {
-    DAWN_ASSERT(error != nullptr);
+    DAWN_CHECK(error != nullptr);
     HandleError(std::move(error), additionalAllowedErrors);
 }
 
@@ -805,14 +768,19 @@ void DeviceBase::APISetLoggingCallback(const WGPULoggingCallbackInfo& callbackIn
 
 ErrorScopeStack* DeviceBase::GetErrorScopeStack() {
     ThreadUniqueId threadId = GetThreadUniqueId();
-    if (!mErrorScopeStacks.contains(threadId)) {
-        // Each time a new thread creates an error stack on a device, we attempt to clean up
-        // terminated thread stacks before adding the new one.
-        TrimErrorScopeStacks(mErrorScopeStacks);
-        mErrorScopeStacks[threadId] = std::make_unique<ErrorScopeStack>();
-    }
-    DAWN_ASSERT(mErrorScopeStacks[threadId] != nullptr);
-    return mErrorScopeStacks[threadId].get();
+    return mErrorScopeStacks.Use([&](auto errorScopeStacks) -> ErrorScopeStack* {
+        if (!errorScopeStacks->contains(threadId)) {
+            // Each time a new thread creates an error stack on a device, we attempt to clean up
+            // terminated thread stacks before adding the new one.
+            TrimErrorScopeStacks(*errorScopeStacks);
+            (*errorScopeStacks)[threadId] = std::make_unique<ErrorScopeStack>();
+        }
+        DAWN_CHECK((*errorScopeStacks)[threadId] != nullptr);
+        // Returning the raw pointer to the stack is fine here because the pointer is only freed
+        // when the thread asking for it is no longer alive. Therefore, the pointer is always valid
+        // even though we no longer hold the lock.
+        return (*errorScopeStacks)[threadId].get();
+    });
 }
 
 void DeviceBase::APIPushErrorScope(wgpu::ErrorFilter filter) {
@@ -869,8 +837,7 @@ Future DeviceBase::APIPopErrorScope(const WGPUPopErrorScopeCallbackInfo& callbac
                 for (auto& pendingTask : mPendingAsyncTasks) {
                     ErrorGeneratingAsyncTask* task = pendingTask.task.Get();
                     // All the tasks should have completed unless this event was canceled.
-                    DAWN_ASSERT(task->IsCompleted() ||
-                                completionType != EventCompletionType::Ready);
+                    DAWN_CHECK(task->IsCompleted() || completionType != EventCompletionType::Ready);
                     if (task->IsCompleted() && task->IsError() &&
                         pendingTask.captureErrorType == ToWGPUErrorType(task->GetErrorType())) {
                         std::unique_ptr<ErrorData> error = task->AcquireError();
@@ -942,7 +909,7 @@ MaybeError DeviceBase::ValidateObject(const ApiObjectBase* object) const {
 }
 
 MaybeError DeviceBase::IsNotErrorObject(const ApiObjectBase* object) const {
-    DAWN_ASSERT(!IsValidationEnabled());
+    DAWN_CHECK(!IsValidationEnabled());
     DAWN_ASSERT(object != nullptr);
     DAWN_INVALID_IF(object->IsError(), "%s is invalid due to a previous error.", object);
 
@@ -970,7 +937,7 @@ DeviceBase::State DeviceBase::GetState() const {
 }
 
 bool DeviceBase::IsLost() const {
-    DAWN_ASSERT(mState != State::BeingCreated);
+    DAWN_CHECK(mState != State::BeingCreated);
     return mState != State::Alive;
 }
 
@@ -1003,8 +970,8 @@ InternalPipelineStore* DeviceBase::GetInternalPipelineStore() {
 }
 
 ResourceTableDefaultResources* DeviceBase::GetResourceTableDefaultResources() {
-    DAWN_ASSERT(HasFeature(Feature::ChromiumExperimentalSamplingResourceTable));
-    DAWN_ASSERT(mResourceTableDefaultResources != nullptr);
+    DAWN_CHECK(HasFeature(Feature::ChromiumExperimentalSamplingResourceTable));
+    DAWN_CHECK(mResourceTableDefaultResources != nullptr);
     return mResourceTableDefaultResources.get();
 }
 
@@ -1032,12 +999,12 @@ ResultOrError<const Format*> DeviceBase::GetInternalFormat(wgpu::TextureFormat f
 
 const Format& DeviceBase::GetValidInternalFormat(wgpu::TextureFormat format) const {
     FormatIndex index = ComputeFormatIndex(format);
-    DAWN_ASSERT(index < mFormatTable.size());
+    DAWN_CHECK(index < mFormatTable.size());
     return mFormatTable[index];
 }
 
 const Format& DeviceBase::GetValidInternalFormat(FormatIndex index) const {
-    DAWN_ASSERT(index < mFormatTable.size());
+    DAWN_CHECK(index < mFormatTable.size());
     return mFormatTable[index];
 }
 
@@ -1093,17 +1060,17 @@ ResultOrError<Ref<PipelineLayoutBase>> DeviceBase::CreateEmptyPipelineLayout() {
 }
 
 BindGroupLayoutBase* DeviceBase::GetEmptyBindGroupLayout() const {
-    DAWN_ASSERT(mEmptyBindGroupLayout != nullptr);
+    DAWN_CHECK(mEmptyBindGroupLayout != nullptr);
     return mEmptyBindGroupLayout.Get();
 }
 
 PipelineLayoutBase* DeviceBase::GetEmptyPipelineLayout() const {
-    DAWN_ASSERT(mEmptyPipelineLayout != nullptr);
+    DAWN_CHECK(mEmptyPipelineLayout != nullptr);
     return mEmptyPipelineLayout.Get();
 }
 
 SamplerBase* DeviceBase::GetPlaceholderSampler() const {
-    DAWN_ASSERT(mPlaceholderSampler != nullptr);
+    DAWN_CHECK(mPlaceholderSampler != nullptr);
     return mPlaceholderSampler.Get();
 }
 
@@ -1506,11 +1473,11 @@ ShaderModuleBase* DeviceBase::APICreateShaderModule(const ShaderModuleDescriptor
         // compilation errors.
         shaderModule = ShaderModuleBase::MakeError(this, descriptor ? descriptor->label : nullptr,
                                                    ParsedCompilationMessages());
-        DAWN_ASSERT(shaderModule->IsError());
+        DAWN_CHECK(shaderModule->IsError());
         errorData = creationResult.AcquireError();
     }
 
-    DAWN_ASSERT(shaderModule != nullptr);
+    DAWN_CHECK(shaderModule != nullptr);
 
     if (errorData != nullptr) {
         // Acquire the device lock for error handling.
@@ -1518,10 +1485,10 @@ ShaderModuleBase* DeviceBase::APICreateShaderModule(const ShaderModuleDescriptor
         // Emit error, including Tint errors and warnings.
         auto consumedError = ConsumedError(std::move(errorData), InternalErrorType::Internal,
                                            "calling %s.CreateShaderModule(%s).", this, descriptor);
-        DAWN_ASSERT(consumedError);
+        DAWN_CHECK(consumedError);
     }
 
-    DAWN_ASSERT(errorData == nullptr);
+    DAWN_CHECK(errorData == nullptr);
 
     return ReturnToAPI(std::move(shaderModule));
 }
@@ -1651,7 +1618,7 @@ AdapterBase* DeviceBase::APIGetAdapter() {
 
 QueueBase* DeviceBase::APIGetQueue() {
     // Backends gave the primary queue during initialization.
-    DAWN_ASSERT(mQueue != nullptr);
+    DAWN_CHECK(mQueue != nullptr);
     auto queue = mQueue;
     return ReturnToAPI(std::move(queue));
 }
@@ -1725,7 +1692,7 @@ ResultOrError<Ref<SharedFenceBase>> DeviceBase::ImportSharedFenceImpl(
 
 void DeviceBase::ApplyFeatures(const UnpackedPtr<DeviceDescriptor>& deviceDescriptor,
                                wgpu::FeatureLevel level) {
-    DAWN_ASSERT(deviceDescriptor);
+    DAWN_CHECK(deviceDescriptor);
     // Validate all required features with device toggles.
     DAWN_ASSERT(GetPhysicalDevice()->SupportsAllRequiredFeatures(
         {deviceDescriptor->requiredFeatures, deviceDescriptor->requiredFeatureCount}, mToggles));
@@ -1821,7 +1788,10 @@ bool DeviceBase::AreTexelBuffersEnabled() const {
 }
 
 bool DeviceBase::IsValidationEnabled() const {
-    return !IsToggleEnabled(Toggle::SkipValidation);
+    // Relaxed ordering is sufficient: whatever objects we want to validate should have their
+    // creations/modifications happen before any encoder records commands that check this flag,
+    // either on the same thread or via external synchronization.
+    return mIsValidationEnabled.load(std::memory_order_relaxed);
 }
 
 bool DeviceBase::IsRobustnessEnabled() const {
@@ -1930,11 +1900,14 @@ wgpu::Status DeviceBase::APIGetAdapterInfo(AdapterInfo* adapterInfo) const {
     return mAdapter->APIGetInfo(adapterInfo);
 }
 
-Future DeviceBase::APIGetLostFuture() const {
-    if (mLostEvent) {
-        return mLostEvent->GetFuture();
+Future DeviceBase::APIGetLostFuture() {
+    if (mLostFuture.id != kNullFutureID) {
+        return mLostFuture;
     }
-    DAWN_ASSERT(mLostFuture.id != kNullFutureID);
+    if (mLostEvent) {
+        mLostFuture = mLostEvent->GetFuture();
+    }
+    DAWN_CHECK(mLostFuture.id != kNullFutureID);
     return mLostFuture;
 }
 
@@ -1974,7 +1947,7 @@ void DeviceBase::APIValidateTextureDescriptor(const TextureDescriptor* descripto
 }
 
 QueueBase* DeviceBase::GetQueue() const {
-    DAWN_ASSERT(mQueue != nullptr);
+    DAWN_CHECK(mQueue != nullptr);
     return mQueue.Get();
 }
 
@@ -2703,7 +2676,7 @@ bool DeviceBase::ReduceMemoryUsage() {
         static_cast<BindGroupLayoutInternalBase*>(object)->ReduceMemoryUsage();
     });
 
-    TrimErrorScopeStacks(mErrorScopeStacks);
+    mErrorScopeStacks.Use([](auto errorScopeStacks) { TrimErrorScopeStacks(*errorScopeStacks); });
 
     // TODO(crbug.com/398193014): This could return a future to wait on instead of just a bool
     // saying there is work to wait on.
@@ -2735,10 +2708,6 @@ bool DeviceBase::HasFlexibleTextureViews() const {
 
 std::string_view DeviceBase::GetIsolatedEntryPointName() const {
     return mIsolatedEntryPointName;
-}
-
-void DeviceBase::ResetLostEvent() {
-    mLostEvent.Reset();
 }
 
 IgnoreLazyClearCountScope::IgnoreLazyClearCountScope(DeviceBase* device)

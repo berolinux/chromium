@@ -88,7 +88,7 @@ litert_bin(
     name = "apply_plugin_main",
     srcs = ["apply_plugin_main.cc"],
     data = select({
-        "@platforms//os:windows": [],
+        "//litert:windows": [],
         "//conditions:default": [
             # copybara:uncomment_begin(google-only)
             # "//platforms/darwinn/compiler/external:litert_plugin_compiler",
@@ -97,12 +97,15 @@ litert_bin(
             "//litert/vendors/mediatek/compiler:compiler_plugin_so",
             "//litert/vendors/examples:example_plugin_so",
             "//litert/vendors/qualcomm/compiler:qnn_compiler_plugin_so",
-            # copybara:uncomment "//litert/vendors/samsung/compiler:compiler_plugin_so",
+            "//litert/vendors/samsung/compiler:compiler_plugin_so",
             "@qairt//:lib/x86_64-linux-clang/libQnnHtp.so",
             "@qairt//:lib/x86_64-linux-clang/libQnnSystem.so",
             "@neuro_pilot//:v9_latest/host/lib/libneuron_adapter.so",
             "@neuro_pilot//:v8_latest/host/lib/libneuron_adapter.so",
             "@neuro_pilot//:v7_latest/host/lib/libneuron_adapter.so",
+            "@exynos_ai_litecore//:lib/x86_64-linux/libgraph_wrapper.so",
+            "@exynos_ai_litecore//:lib/x86_64-linux/libgraphgen.so",
+            "@exynos_ai_litecore//:lib/x86_64-linux/libgraphgen_api.so",
         ],
     }),
     export_litert_only = 1,
@@ -114,8 +117,8 @@ litert_bin(
         "nosan",
     ],
     target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:windows": [],
+        "//litert:linux": [],
+        "//litert:windows": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     ungrte = True,
@@ -124,6 +127,7 @@ litert_bin(
         ":apply_plugin_runtimecapi",
         ":outstream",
         "//litert/c:litert_common",
+        "//litert/c/options:litert_google_tensor_options",
         "//litert/cc:litert_api_with_dynamic_runtime",
         "//litert/core:build_stamp",
         "//litert/tools/flags:apply_plugin_flags",
@@ -136,11 +140,12 @@ litert_bin(
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/strings:string_view",
     ] + select({
-        "@platforms//os:windows": [],
+        "//litert:windows": [],
         "//conditions:default": [
             "//litert/tools/flags/vendors:google_tensor_flags_with_dynamic_runtime",
             "//litert/tools/flags/vendors:mediatek_flags_with_dynamic_runtime",
             "//litert/tools/flags/vendors:qualcomm_flags_with_dynamic_runtime",
+            "//litert/tools/flags/vendors:samsung_flags_with_dynamic_runtime",
         ],
     }),
 )
@@ -161,7 +166,7 @@ litert_bin(
         "nosan",
     ],
     target_compatible_with = select({
-        "@platforms//os:linux": [],
+        "//litert:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = [
@@ -172,6 +177,7 @@ litert_bin(
         ":apply_plugin_runtimecapi",
         ":outstream",
         "//litert/c:litert_common",
+        "//litert/c/options:litert_google_tensor_options",
         "//litert/cc:litert_api_with_dynamic_runtime",
         "//litert/core:build_stamp",
         "//litert/tools/flags:apply_plugin_flags",
@@ -181,6 +187,7 @@ litert_bin(
         "//litert/tools/flags/vendors:intel_openvino_flags_with_dynamic_runtime",
         "//litert/tools/flags/vendors:mediatek_flags_with_dynamic_runtime",
         "//litert/tools/flags/vendors:qualcomm_flags_with_dynamic_runtime",
+        "//litert/tools/flags/vendors:samsung_flags_with_dynamic_runtime",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
         "@com_google_absl//absl/functional:function_ref",
@@ -280,6 +287,7 @@ cc_binary(
         "//litert/tools/flags/vendors:intel_openvino_flags_with_dynamic_runtime",
         "//litert/tools/flags/vendors:mediatek_flags_with_dynamic_runtime",
         "//litert/tools/flags/vendors:qualcomm_flags_with_dynamic_runtime",
+        "//litert/tools/flags/vendors:samsung_flags_with_dynamic_runtime",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
         "@com_google_absl//absl/strings:str_format",
@@ -321,6 +329,7 @@ cc_library(
         "//litert/c:litert_common",
         "//litert/c:litert_model",
         "//litert/c:litert_op_code",
+        "//litert/cc/internal:litert_c_types_printing",
         "//litert/compiler/plugin:compiler_plugin",
         "//litert/core/model",
         "@com_google_absl//absl/strings:str_format",
@@ -379,6 +388,7 @@ cc_library(
         "//litert/c/internal:litert_logging",
         "//litert/c/options:litert_mediatek_options",
         "//litert/c/options:litert_qualcomm_options",
+        "//litert/c/options:litert_samsung_options",
         "//litert/cc:litert_common",
         "//litert/cc:litert_compiled_model",
         "//litert/cc:litert_element_type",
@@ -397,6 +407,7 @@ cc_library(
         "//litert/cc/options:litert_mediatek_options",
         "//litert/cc/options:litert_qualcomm_options",
         "//litert/cc/options:litert_runtime_options",
+        "//litert/cc/options:litert_samsung_options",
         "//litert/core/util:perfetto_profiling",
         "//litert/runtime:compiled_model",
         "//tflite:framework_stable",
@@ -411,6 +422,7 @@ cc_library(
         "//tflite/tools/benchmark/proto:benchmark_result_cc",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/types:span",
     ],
 )
@@ -491,6 +503,7 @@ cc_binary(
         "//litert/tools/flags/vendors:intel_openvino_flags",
         "//litert/tools/flags/vendors:mediatek_flags",
         "//litert/tools/flags/vendors:qualcomm_flags",
+        "//litert/tools/flags/vendors:samsung_flags",
         "//tflite/profiling:time",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
@@ -550,6 +563,20 @@ cc_binary(
     ],
 )
 
+# Simple dump_model that only requires the C++ API.
+cc_binary(
+    name = "dump_model_simple",
+    srcs = ["dump_model_simple.cc"],
+    deps = [
+        "//litert/c:litert_model_types",
+        "//litert/cc:litert_element_type",
+        "//litert/cc:litert_layout",
+        "//litert/cc:litert_model",
+        "//litert/cc:litert_model_types",
+        "//litert/cc:litert_ranked_tensor_type",
+    ],
+)
+
 NUMERICS_CHECK_DEPS = [
     "@com_google_absl//absl/flags:flag",
     "@com_google_absl//absl/flags:parse",
@@ -580,6 +607,15 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "gpu_numerics_threshold_test",
+    srcs = ["gpu_numerics_threshold_test.cc"],
+    deps = [
+        ":gpu_numerics_threshold",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "npu_numerics_check",
     srcs = ["npu_numerics_check.cc"],
@@ -590,8 +626,9 @@ cc_binary(
         "//litert/tools/flags/vendors:intel_openvino_flags",
         "//litert/tools/flags/vendors:mediatek_flags",
         "//litert/tools/flags/vendors:qualcomm_flags",
+        "//litert/tools/flags/vendors:samsung_flags",
     ] + select({
-        "@org_tensorflow//tensorflow:android": [
+        "//litert:android": [
             # copybara:uncomment_begin(google-only)
             # "//litert/runtime/accelerators/gpu:ml_drift_cl_accelerator",  # buildcleaner: keep
             # copybara:uncomment_end
@@ -709,13 +746,17 @@ cc_binary(
     deps = [
         ":dump",
         ":tool_display",
+        "//litert/c:litert_common",
         "//litert/c:litert_op_code",
         "//litert/cc:litert_expected",
         "//litert/cc:litert_model",
         "//litert/cc/internal:litert_logging",
         "//litert/core/model",
+        "//litert/core/model:shape_inference",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/strings:string_view",
     ],
@@ -838,6 +879,29 @@ cc_binary(
         "@com_google_absl//absl/flags:parse",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "apply_input_shapes_main",
+    srcs = ["apply_input_shapes_main.cc"],
+    deps = [
+        "//litert/c:litert_common",
+        "//litert/c:litert_model_types",
+        "//litert/cc:litert_expected",
+        "//litert/core/model",
+        "//litert/core/model:model_load",
+        "//litert/core/model:model_serialize",
+        "//litert/core/model:shape_inference",
+        "//litert/core/model:shape_inference_types",
+        "//litert/core/util:flatbuffer_tools",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/flags:parse",
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/strings:str_format",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_absl//absl/types:span",
     ],
 )
 

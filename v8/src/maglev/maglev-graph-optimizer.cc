@@ -167,6 +167,9 @@ ProcessResult MaglevGraphOptimizer::ReplaceWith(ValueNode* node) {
   // If current node is not a value node, we shouldn't try to replace it.
   CHECK(current_node()->Cast<ValueNode>());
   DCHECK(!node->Is<Identity>());
+  if (current_node()->properties().can_throw()) {
+    kna_processor_.ProcessThrowingNode(current_node());
+  }
   ValueNode* current_value = current_node()->Cast<ValueNode>();
   TRACE(TraceColor::kDarkGreen << "Replacing " << PrintNodeLabel(current_value)
                                << " with " << PrintNodeLabel(node) << ": "
@@ -1684,6 +1687,12 @@ ProcessResult MaglevGraphOptimizer::VisitCheckedIntPtrToInt32(
   return ProcessResult::kContinue;
 }
 
+ProcessResult MaglevGraphOptimizer::VisitCheckedIntPtrToUint32(
+    CheckedIntPtrToUint32* node, const ProcessingState& state) {
+  // TODO(b/424157317): Optimize.
+  return ProcessResult::kContinue;
+}
+
 ProcessResult MaglevGraphOptimizer::VisitChangeInt32ToFloat64(
     ChangeInt32ToFloat64* node, const ProcessingState& state) {
   // TODO(b/424157317): Optimize.
@@ -1720,8 +1729,20 @@ ProcessResult MaglevGraphOptimizer::VisitCheckedFloat64ToInt32(
   return ProcessResult::kContinue;
 }
 
+ProcessResult MaglevGraphOptimizer::VisitCheckedFloat64ToUint32(
+    CheckedFloat64ToUint32* node, const ProcessingState& state) {
+  // TODO(b/424157317): Optimize.
+  return ProcessResult::kContinue;
+}
+
 ProcessResult MaglevGraphOptimizer::VisitCheckedHoleyFloat64ToInt32(
     CheckedHoleyFloat64ToInt32* node, const ProcessingState& state) {
+  // TODO(b/424157317): Optimize.
+  return ProcessResult::kContinue;
+}
+
+ProcessResult MaglevGraphOptimizer::VisitCheckedHoleyFloat64ToUint32(
+    CheckedHoleyFloat64ToUint32* node, const ProcessingState& state) {
   // TODO(b/424157317): Optimize.
   return ProcessResult::kContinue;
 }
@@ -1786,8 +1807,8 @@ ProcessResult MaglevGraphOptimizer::VisitFloat64ToUint8Clamped(
   return ProcessResult::kContinue;
 }
 
-ProcessResult MaglevGraphOptimizer::VisitCheckedNumberToUint8Clamped(
-    CheckedNumberToUint8Clamped* node, const ProcessingState& state) {
+ProcessResult MaglevGraphOptimizer::VisitCheckedNumberOrOddballToUint8Clamped(
+    CheckedNumberOrOddballToUint8Clamped* node, const ProcessingState& state) {
   // TODO(b/424157317): Optimize.
   return ProcessResult::kContinue;
 }
@@ -1897,27 +1918,37 @@ UNTAGGING_CASE(UnsafeNumberOrOddballToHoleyFloat64, HoleyFloat64,
 
 ProcessResult MaglevGraphOptimizer::VisitCheckedSmiUntag(
     CheckedSmiUntag* node, const ProcessingState& state) {
-  MaybeReduceResult maybe_input = GetUntaggedValueWithRepresentation(
-      node->input_node(0), UseRepresentation::kInt32, {});
-  if (maybe_input.IsDoneWithValue()) {
-    ValueNode* input = maybe_input.value();
-    if (SmiValuesAre31Bits()) {
-      // When the graph builder introduced the CheckedSmiUntag, it also recorded
-      // in the alternatives that its input was a known Smi from this point on.
-      // This information could have been later used to avoid Smi checks when
-      // using this input in contexts that require Smis (like storing the length
-      // of an array for instance). We can thus bypass the CheckedSmiUntag, but
-      // still need to keep a CheckSmi.
-      // TODO(dmercadier): during graph building, record whether the "CheckSmi"
-      // part of CheckSmiUntag is useful or not.
-      ReduceResult result = reducer_.BuildCheckedSmiSizedInt32(input);
-      CHECK(result.IsDone());
-    }
-    return ReplaceWith(input);
-  } else if (maybe_input.IsDoneWithAbort()) {
-    return ProcessResult::kTruncateBlock;
-  }
-  DCHECK(maybe_input.IsFail());
+  // TODO(b/496266449): The current optimization is unsound, since the input of
+  // this node could flow to a StoreTaggedFieldNoWriteBarrier, which expects a
+  // Smi, not a Smi-sized number, which could be a HeapNumber.
+  // Re-enable this optimization once we add a Smi value representation.
+
+  // MaybeReduceResult maybe_input = GetUntaggedValueWithRepresentation(
+  //     node->input_node(0), UseRepresentation::kInt32, {});
+  // if (maybe_input.IsDoneWithValue()) {
+  //   ValueNode* input = maybe_input.value();
+  //   if (SmiValuesAre31Bits()) {
+  //     // When the graph builder introduced the CheckedSmiUntag, it also
+  //     recorded
+  //     // in the alternatives that its input was a known Smi from this point
+  //     on.
+  //     // This information could have been later used to avoid Smi checks when
+  //     // using this input in contexts that require Smis (like storing the
+  //     length
+  //     // of an array for instance). We can thus bypass the CheckedSmiUntag,
+  //     but
+  //     // still need to keep a CheckSmi.
+  //     // TODO(dmercadier): during graph building, record whether the
+  //     "CheckSmi"
+  //     // part of CheckSmiUntag is useful or not.
+  //     ReduceResult result = reducer_.BuildCheckedSmiSizedInt32(input);
+  //     CHECK(result.IsDone());
+  //   }
+  //   return ReplaceWith(input);
+  // } else if (maybe_input.IsDoneWithAbort()) {
+  //   return ProcessResult::kTruncateBlock;
+  // }
+  // DCHECK(maybe_input.IsFail());
   return ProcessResult::kContinue;
 }
 
@@ -2257,13 +2288,6 @@ ProcessResult MaglevGraphOptimizer::VisitInt32MultiplyOverflownBits(
   return ProcessResult::kContinue;
 }
 
-ProcessResult MaglevGraphOptimizer::VisitInt32Divide(
-    Int32Divide* node, const ProcessingState& state) {
-  // TODO(victorgomes): TryFoldInt32Operation can emit a CheckInt32Condition
-  // which needs an eager deopt point. We need to propagate this information
-  return ProcessResult::kContinue;
-}
-
 ProcessResult MaglevGraphOptimizer::VisitInt32AddWithOverflow(
     Int32AddWithOverflow* node, const ProcessingState& state) {
   RETURN_IF_SUCCESS(TryFoldInt32Operation<Operation::kAdd>(node));
@@ -2474,6 +2498,17 @@ ProcessResult MaglevGraphOptimizer::VisitFloat64Negate(
   return ProcessResult::kContinue;
 }
 
+ProcessResult MaglevGraphOptimizer::VisitFloat64RoundToFloat32(
+    Float64RoundToFloat32* node, const ProcessingState& state) {
+  if (auto cst = reducer_.TryGetFloat64OrHoleyFloat64Constant(
+          UseRepresentation::kFloat64, node->ValueInput().node(),
+          TaggedToFloat64ConversionType::kNumberOrOddball)) {
+    float value = static_cast<float>(cst.value().get_scalar());
+    return ReplaceWith(reducer_.GetFloat64Constant(static_cast<double>(value)));
+  }
+  return ProcessResult::kContinue;
+}
+
 ProcessResult MaglevGraphOptimizer::VisitFloat64Round(
     Float64Round* node, const ProcessingState& state) {
   if (auto cst = reducer_.TryGetFloat64OrHoleyFloat64Constant(
@@ -2486,6 +2521,9 @@ ProcessResult MaglevGraphOptimizer::VisitFloat64Round(
         break;
       case Float64Round::Kind::kCeil:
         value = std::ceil(value);
+        break;
+      case Float64Round::Kind::kTrunc:
+        value = std::trunc(value);
         break;
       case Float64Round::Kind::kNearest:
         return ProcessResult::kContinue;
@@ -2752,6 +2790,12 @@ ProcessResult MaglevGraphOptimizer::VisitSetPrototypeHas(
 
 ProcessResult MaglevGraphOptimizer::VisitStringSlice(
     StringSlice* node, const ProcessingState& state) {
+  // TODO(b/424157317): Optimize.
+  return ProcessResult::kContinue;
+}
+
+ProcessResult MaglevGraphOptimizer::VisitStringSubstring(
+    StringSubstring* node, const ProcessingState& state) {
   // TODO(b/424157317): Optimize.
   return ProcessResult::kContinue;
 }
@@ -3080,6 +3124,7 @@ ProcessResult MaglevGraphOptimizer::VisitJumpLoop(
 #define UNREACHABLE_NODES(X) \
   X(ConstantGapMove)         \
   X(GapMove)                 \
+  X(Int32Divide)             \
   X(VirtualObject)
 
 #define UNREACHEABLE_VISITOR(Node)                                          \

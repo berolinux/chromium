@@ -135,10 +135,16 @@ const UIStrings = {
    * @description Tooltip text for the link in the sidebar pane layer separators that reveals the layer in the layer tree view.
    */
   clickToRevealLayer: 'Click to reveal layer in layer tree',
+  /**
+   * @description Text to announce that the AI suggestion was accepted.
+   * @example {color: blue;} PH1
+   */
+  aiSuggestionAccepted: '{PH1} Suggestion accepted.',
 } as const;
 
 const str_ = i18n.i18n.registerUIStrings('panels/elements/StylesSidebarPane.ts', UIStrings);
 const i18nString = i18n.i18n.getLocalizedString.bind(undefined, str_);
+const lockedString = i18n.i18n.lockedString;
 
 // Number of ms elapsed with no keypresses to determine is the input is finished, to announce results
 const FILTER_IDLE_PERIOD = 500;
@@ -224,7 +230,7 @@ export class StylesSidebarPane extends Common.ObjectWrapper.eventMixin<EventType
   #aiCodeCompletionSummaryToolbar?: PanelsCommon.AiCodeCompletionSummaryToolbar;
 
   constructor(computedStyleModel: ComputedStyle.ComputedStyleModel.ComputedStyleModel) {
-    super(computedStyleModel, {delegatesFocus: true});
+    super(computedStyleModel, {delegatesFocus: true, useShadowDom: true, classes: ['flex-none']});
     this.setMinimumSize(96, 26);
     this.registerRequiredCSS(stylesSidebarPaneStyles);
     Common.Settings.Settings.instance().moduleSetting('text-editor-indent').addChangeListener(this.requestUpdate, this);
@@ -269,8 +275,7 @@ export class StylesSidebarPane extends Common.ObjectWrapper.eventMixin<EventType
       }
     });
 
-    const devtoolsLocale = i18n.DevToolsLocale.DevToolsLocale.instance();
-    if (AiCodeCompletion.AiCodeCompletion.AiCodeCompletion.isAiCodeCompletionStylesEnabled(devtoolsLocale.locale)) {
+    if (AiCodeCompletion.AiCodeCompletion.AiCodeCompletion.isAiCodeCompletionStylesAvailable()) {
       this.aiCodeCompletionConfig = {
         completionContext: {},
         generationContext: {},
@@ -1096,10 +1101,12 @@ export class StylesSidebarPane extends Common.ObjectWrapper.eventMixin<EventType
     // the matched styles we reenable the button.
     LayersWidget.ButtonProvider.instance().item().setVisible(false);
     const animationsPanelVisible = UI.ViewManager.ViewManager.instance().isViewVisible('animations');
+    const cssAnimationsOnlyWhenAnimationsTabOpen =
+        Common.Settings.Settings.instance().moduleSetting('css-animations-only-when-animations-tab-open').get();
     for (const style of matchedStyles.nodeStyles()) {
       const isTransitionOrAnimationStyle = style.type === SDK.CSSStyleDeclaration.Type.Transition ||
           style.type === SDK.CSSStyleDeclaration.Type.Animation;
-      if (isTransitionOrAnimationStyle && !animationsPanelVisible) {
+      if (isTransitionOrAnimationStyle && cssAnimationsOnlyWhenAnimationsTabOpen && !animationsPanelVisible) {
         continue;
       }
 
@@ -1916,14 +1923,18 @@ export class CSSPropertyPrompt extends UI.TextPrompt.TextPrompt {
           return;
         }
         break;
-      case 'Enter':
+      case 'Enter': {
         if (keyboardEvent.shiftKey) {
           return;
         }
         // Accept any available autocompletions and advance to the next field.
-        this.tabKeyPressed();
+        const handled = this.tabKeyPressed();
+        if (this.aiCodeCompletionProvider && handled) {
+          event.consume(true);
+        }
         keyboardEvent.preventDefault();
         return;
+      }
       case 'Escape':
         if (this.#handleEscape(keyboardEvent)) {
           return;
@@ -2259,9 +2270,21 @@ export class CSSPropertyPrompt extends UI.TextPrompt.TextPrompt {
       return;
     }
 
+    if (!this.queryRange) {
+      this.queryRange = new TextUtils.TextRange.TextRange(0, 0, 0, this.text().length);
+    }
+
+    const properties = this.#getAiSuggestedProperties(args.text);
+    if (properties.length === 0) {
+      this.treeElement.section().activeAiSuggestion = undefined;
+      this.activeAiSuggestionInfo = undefined;
+      return;
+    }
+
+    const styleText = properties.map(p => `${p.name}: ${p.value};`).join(' ');
     this.treeElement.section().activeAiSuggestion = {
-      text: args.text,
-      properties: this.#getAiSuggestedProperties(args.text),
+      text: styleText,
+      properties,
       cursorPosition: args.from,
       clearCachedRequest: args.clearCachedRequest,
       cssProperty: this.treeElement.property,
@@ -2271,6 +2294,7 @@ export class CSSPropertyPrompt extends UI.TextPrompt.TextPrompt {
     if (args.rpcGlobalId) {
       args.onImpression(args.rpcGlobalId, latency, args.sampleId);
     }
+    UI.ARIAUtils.LiveAnnouncer.status(lockedString(styleText));
   }
 
   #getAiSuggestedProperties(suggestionText: string): ActiveAiSuggestionProperty[] {
@@ -2288,7 +2312,7 @@ export class CSSPropertyPrompt extends UI.TextPrompt.TextPrompt {
             do {
               if (cursor.name === ':') {
                 name = suggestionText.slice(node.from, cursor.from);
-                value = suggestionText.slice(cursor.to + 1, node.to);
+                value = suggestionText.slice(cursor.to, node.to);
               }
             } while (cursor.nextSibling());
           }
@@ -2348,8 +2372,10 @@ export class CSSPropertyPrompt extends UI.TextPrompt.TextPrompt {
       }
 
       if (suggestionForCurrentPrompt !== textAfterAccept) {
+        // Explicitly set the query range as it is cleared during `acceptAutoComplete`
+        this.queryRange = new TextUtils.TextRange.TextRange(0, 0, 0, textAfterAccept.length);
         // Re-apply the ghost text for the remainder
-        this.applySuggestion({text: suggestionForCurrentPrompt}, true);
+        this.applySuggestion({text: suggestionForCurrentPrompt, disableAcceptSuggestionOnStopCharacters: true}, true);
       }
       return true;
     }
@@ -2364,11 +2390,15 @@ export class CSSPropertyPrompt extends UI.TextPrompt.TextPrompt {
   }
 
   async commitAiSuggestion(): Promise<void> {
+    const suggestionText = this.treeElement.section().activeAiSuggestion?.text;
     await this.treeElement.section().commitActiveAiSuggestion();
     if (this.activeAiSuggestionInfo) {
       this.aiCodeCompletionProvider?.onSuggestionAccepted(
           this.activeAiSuggestionInfo.citations, this.activeAiSuggestionInfo.rpcGlobalId,
           this.activeAiSuggestionInfo.sampleId);
+    }
+    if (suggestionText) {
+      UI.ARIAUtils.LiveAnnouncer.status(i18nString(UIStrings.aiSuggestionAccepted, {PH1: suggestionText}));
     }
     // Clear state and return
     this.setAiAutoCompletion(null);

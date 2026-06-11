@@ -451,6 +451,31 @@ class TestGitClBasic(unittest.TestCase):
                 },
             })
 
+    def test_get_is_gerrit(self):
+        """Test Settings.GetIsGerrit with various gerrit.host values."""
+        # Test empty value returns False
+        settings = git_cl.Settings()
+        with mock.patch.object(settings, '_GetConfig', return_value=''):
+            self.assertFalse(settings.GetIsGerrit())
+
+        # Test 'false' (case-insensitive) returns False
+        for val in ['false', 'False', 'FALSE']:
+            settings = git_cl.Settings()
+            with mock.patch.object(settings, '_GetConfig', return_value=val):
+                self.assertFalse(settings.GetIsGerrit())
+
+        # Test valid hostname returns True
+        settings = git_cl.Settings()
+        with mock.patch.object(settings,
+                               '_GetConfig',
+                               return_value='chromium-review.googlesource.com'):
+            self.assertTrue(settings.GetIsGerrit())
+
+        # Test 'true' string returns True
+        settings = git_cl.Settings()
+        with mock.patch.object(settings, '_GetConfig', return_value='true'):
+            self.assertTrue(settings.GetIsGerrit())
+
 
 class TestParseIssueURL(unittest.TestCase):
     def _test(self, arg, issue=None, patchset=None, hostname=None, fail=False):
@@ -2810,6 +2835,41 @@ class TestGitCl(unittest.TestCase):
         self.assertEqual('hi\n\t there\n\nman', ChangelistMock.desc)
 
     @unittest.skipIf(gclient_utils.IsEnvCog(),
+                     'not supported in non-git environment')
+    def test_diff_with_files(self):
+        mock.patch('git_common.current_branch', return_value='main').start()
+
+        scm.GIT.SetConfig('', 'branch.main.gerritissue', '123')
+        scm.GIT.SetConfig('', 'branch.main.last-upload-hash', 'deadbeaf')
+
+        self.calls = [
+            ((['git', 'diff', 'deadbeaf', 'file1'], ), ''),
+        ]
+        self.assertEqual(0, git_cl.main(['diff', 'file1']))
+
+        self.calls = [
+            ((['git', 'diff', 'deadbeaf', '--', 'file1'], ), ''),
+        ]
+        self.assertEqual(0, git_cl.main(['diff', '--', 'file1']))
+
+        with mock.patch('git_cl.OptionParser.error',
+                        side_effect=ParserErrorMock):
+            with self.assertRaises(ParserErrorMock):
+                git_cl.main(['diff', 'a.txt', '--', 'b.txt'])
+
+        self.calls = [
+            ((['git', 'diff', 'deadbeaf', '--', 'a.txt', 'b.txt'], ), ''),
+        ]
+        self.assertEqual(0, git_cl.main(['diff', '--', 'a.txt', 'b.txt']))
+
+        self.calls = [
+            ((['git', 'diff', '--stat', 'deadbeaf', '--', 'a.txt',
+               'b.txt'], ), ''),
+        ]
+        self.assertEqual(
+            0, git_cl.main(['diff', '--stat', '--', 'a.txt', 'b.txt']))
+
+    @unittest.skipIf(gclient_utils.IsEnvCog(),
                     'not supported in non-git environment')
     def test_archive(self):
         self.calls = [
@@ -3407,6 +3467,17 @@ class TestGitCl(unittest.TestCase):
                           'line': 42,
                           'message': 'I removed this because it is bad',
                       },
+                      {
+                          'id': 'comment_id_3',
+                          'author': {
+                              'email': u'owner@example.com'
+                          },
+                          'updated': u'2017-03-16 20:00:41.000000000',
+                          'patch_set': 2,
+                          'side': 'PARENT',
+                          'line': 42,
+                          'message': 'And another thing',
+                      },
                   ]
               }),
         ] * 2 + [(('write_json', 'output.json', [{
@@ -3420,6 +3491,12 @@ class TestGitCl(unittest.TestCase):
                     'patchset': 'Base',
                     'unresolved': False,
                     'content': 'I removed this because it is bad'
+                }, {
+                    'path': 'codereview.settings',
+                    'line': 42,
+                    'patchset': 'Base',
+                    'unresolved': False,
+                    'content': 'And another thing'
                 }]
             },
             'sender': 'owner@example.com',
@@ -3449,7 +3526,10 @@ class TestGitCl(unittest.TestCase):
                 message=(u'PTAL\n' + u'\n' + u'codereview.settings\n' +
                          u'  Base, Line 42: https://crrev.com/c/1/2/' +
                          u'codereview.settings#b42 (resolved)\n' +
-                         u'  I removed this because it is bad\n'),
+                         u'  I removed this because it is bad\n\n' +
+                         u'  Base, Line 42: https://crrev.com/c/1/2/' +
+                         u'codereview.settings#b42 (resolved)\n' +
+                         u'  And another thing\n'),
                 message_json={
                     'message':
                     'PTAL',
@@ -3459,6 +3539,12 @@ class TestGitCl(unittest.TestCase):
                         'patchset': 'Base',
                         'unresolved': False,
                         'content': 'I removed this because it is bad'
+                    }, {
+                        'path': 'codereview.settings',
+                        'line': 42,
+                        'patchset': 'Base',
+                        'unresolved': False,
+                        'content': 'And another thing'
                     }]
                 },
                 date=datetime.datetime(2017, 3, 16, 20, 0, 41, 0),
@@ -3673,6 +3759,8 @@ class ChangelistTest(unittest.TestCase):
             '123456',
             '--patchset',
             '7',
+            '--name',
+            'main',
             '--commit',
             '--may_prompt',
             '--parallel',
@@ -3732,6 +3820,8 @@ class ChangelistTest(unittest.TestCase):
             'project',
             '--gerrit_branch',
             'refs/heads/main',
+            '--name',
+            'main',
             '--upload',
             '--json_output',
             '/tmp/fake-temp2',
@@ -3794,6 +3884,8 @@ class ChangelistTest(unittest.TestCase):
             'project',
             '--gerrit_branch',
             'refs/heads/main',
+            '--name',
+            'main',
             '--upload',
             '--json_output',
             '/tmp/fake-temp2',
@@ -3838,6 +3930,8 @@ class ChangelistTest(unittest.TestCase):
             'root',
             '--upstream',
             'upstream',
+            '--name',
+            'main',
             '--upload',
             '--json_output',
             '/tmp/fake-temp2',
@@ -3897,6 +3991,8 @@ class ChangelistTest(unittest.TestCase):
             '123456',
             '--patchset',
             '7',
+            '--name',
+            'main',
             '--post_upload',
             '--description_file',
             '/tmp/fake-temp1',
@@ -3930,6 +4026,8 @@ class ChangelistTest(unittest.TestCase):
             '123456',
             '--patchset',
             '7',
+            '--name',
+            'main',
             '--post_upload',
             '--description_file',
             '/tmp/fake-temp1',

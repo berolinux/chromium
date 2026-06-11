@@ -134,7 +134,6 @@ build --incompatible_enforce_config_setting_visibility
 build:litert_converter --copt=-Wno-macro-redefined --copt=-DMLIR_PYTHON_PACKAGE_PREFIX=litert_converter.mlir.
 
 # Compiler MLIR Builds
-build --copt=-DMLIR_PYTHON_PACKAGE_PREFIX=ai_edge_litert.mlir.
 common --copt=-DNB_DOMAIN=litert
 common --copt=-DMLIR_BINDINGS_PYTHON_DOMAIN=LITERT_MLIR
 
@@ -198,18 +197,17 @@ build:apple-toolchain --apple_crosstool_top=@local_config_apple_cc//:toolchain
 build:apple-toolchain --crosstool_top=@local_config_apple_cc//:toolchain
 build:apple-toolchain --host_crosstool_top=@local_config_apple_cc//:toolchain
 
-# Wheel builds need the LiteRT runtime dylib linked into python extensions.
-# This config overrides the macos default above.
+# Wheel builds need the installable macOS runtime dylib linked into python
+# extensions and packaged into the wheel.
 build:macos_wheel --config=macos
 build:macos_wheel --define=resolve_symbols_in_exec=false
-build:macos_wheel --define=litert_macos_wheel_use_so=true
 
 # Settings for MacOS on ARM CPUs.
 build:macos_arm64 --config=macos
 build:macos_arm64 --cpu=darwin_arm64
 build:macos_arm64 --cxxopt=-std=gnu++17
 build:macos_arm64 --macos_minimum_os=11.0
-build:macos_arm64 --platforms=@build_bazel_apple_support//configs/platforms:darwin_arm64
+build:macos_arm64 --platforms=@build_bazel_apple_support//platforms:macos_arm64
 
 # iOS configs for each architecture and the fat binary builds.
 build:ios --apple_platform_type=ios
@@ -221,16 +219,16 @@ build:ios_armv7 --cpu=ios_armv7
 build:ios_armv7 --platforms=@org_tensorflow//tensorflow/tools/toolchains/ios:ios_armv7
 build:ios_arm64 --config=ios
 build:ios_arm64 --cpu=ios_arm64
-build:ios_arm64 --platforms=@build_bazel_apple_support//configs/platforms:ios_arm64
+build:ios_arm64 --platforms=@build_bazel_apple_support//platforms:ios_arm64
 build:ios_arm64e --config=ios
 build:ios_arm64e --cpu=ios_arm64e
-build:ios_arm64e --platforms=@build_bazel_apple_support//configs/platforms:ios_arm64e
+build:ios_arm64e --platforms=@build_bazel_apple_support//platforms:ios_arm64e
 build:ios_sim_arm64 --config=ios
 build:ios_sim_arm64 --cpu=ios_sim_arm64
-build:ios_sim_arm64 --platforms=@build_bazel_apple_support//configs/platforms:ios_sim_arm64
+build:ios_sim_arm64 --platforms=@build_bazel_apple_support//platforms:ios_sim_arm64
 build:ios_x86_64 --config=ios
 build:ios_x86_64 --cpu=ios_x86_64
-build:ios_x86_64 --platforms=@build_bazel_apple_support//configs/platforms:ios_x86_64
+build:ios_x86_64 --platforms=@build_bazel_apple_support//platforms:ios_x86_64
 build:ios_fat --config=ios
 build:ios_fat --ios_multi_cpus=armv7,arm64,i386,x86_64
 
@@ -433,8 +431,8 @@ build:windows --strategy=Genrule=local
 build:windows --genrule_strategy=local
 build:windows --spawn_strategy=local
 
-# Use Git Bash for genrules
-build:windows --shell_executable="C:/Program Files/Git/bin/bash.exe"
+# Do not require Bash on Windows. Windows-aware rules should provide cmd_bat
+# or cmd_ps implementations instead of relying on a Unix shell.
 
 # Verbose failure logs when something goes wrong
 build:windows --verbose_failures
@@ -442,9 +440,6 @@ build:windows --verbose_failures
 # Work around potential issues with large command lines on windows.
 # See: https://github.com/bazelbuild/bazel/issues/5163
 build:windows --features=compiler_param_file
-
-# Disable problematic features on Windows
-build:windows --define=tflite_with_xnnpack=false
 
 # Minimal build configuration
 build:windows --define=build_with_mkl=false

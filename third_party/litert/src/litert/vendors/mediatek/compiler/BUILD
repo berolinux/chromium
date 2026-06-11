@@ -42,9 +42,13 @@ litert_dynamic_lib(
         ":create_model",
         "//litert/c:litert_common",
         "//litert/c/internal:litert_logging",
+        "//litert/c/internal:litert_logging_helper",
         "//litert/cc:litert_api_with_dynamic_runtime",
         "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
+        "//litert/cc/internal:litert_context_wrapper",
+        "//litert/cc/internal:litert_opaque_options_wrapper",
+        "//litert/cc/internal:litert_options_wrapper",
         "//litert/vendors/mediatek:neuron_adapter_api",
         "//litert/vendors/mediatek/compiler/legalizations:common_op_legalization",
         "//litert/vendors/mediatek/compiler/legalizations:operand_map",
@@ -100,8 +104,8 @@ cc_library(
     srcs = ["compile_model.cc"],
     hdrs = ["compile_model.h"],
     local_defines = select({
-        "@org_tensorflow//tensorflow:android": ["LITERT_USE_JIT=1"],
-        "@org_tensorflow//tensorflow:chromiumos": ["LITERT_USE_JIT=1"],
+        "//litert:android": ["LITERT_USE_JIT=1"],
+        "//litert:chromiumos": ["LITERT_USE_JIT=1"],
         "//conditions:default": [],
     }),
     deps = [
@@ -124,7 +128,7 @@ litert_test(
         "//litert/test:tflite_test_data",
     ],
     linkopts = select({
-        "@org_tensorflow//tensorflow:android": [],
+        "//litert:android": [],
         "//conditions:default": [
             make_rpaths([
                 "//litert/c:litert_runtime_c_api_so",
@@ -133,6 +137,7 @@ litert_test(
     }),
     linkstatic = True,
     tags = [
+        "manual",
         # Tests with ungrte deps do not currently work on forge.
         "no-remote-exec",
         "notap",
@@ -141,8 +146,8 @@ litert_test(
     # Currently this test can only be run on Android because we don't have x86 shared libraries for
     # MTK.
     target_compatible_with = select({
-        "@platforms//os:android": [],
-        "@platforms//os:linux": [],
+        "//litert:android": [],
+        "//litert:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     ungrte = True,

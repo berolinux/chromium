@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/d3d11/CommandRecordingContextD3D11.h"
 
 #include <string>
@@ -56,7 +61,9 @@ ScopedCommandRecordingContext::ScopedCommandRecordingContext(CommandRecordingCon
 }
 
 ScopedCommandRecordingContext::ScopedCommandRecordingContext(ScopedCommandRecordingContext&& other)
-    : mGuard(std::move(other.mGuard)), mLockD3D11Scope(other.mLockD3D11Scope) {
+    : mGuard(std::move(other.mGuard)),
+      mLockD3D11Scope(other.mLockD3D11Scope),
+      mUniformBufferInUse(std::move(other.mUniformBufferInUse)) {
     other.mLockD3D11Scope = false;
 }
 
@@ -73,6 +80,7 @@ ScopedCommandRecordingContext& ScopedCommandRecordingContext::operator=(
         // Move the guard and lock state
         mGuard = std::move(other.mGuard);
         mLockD3D11Scope = other.mLockD3D11Scope;
+        mUniformBufferInUse = std::move(other.mUniformBufferInUse);
         other.mLockD3D11Scope = false;
     }
     return *this;
@@ -184,7 +192,9 @@ void ScopedCommandRecordingContext::WriteUniformBufferRange(uint32_t offset,
 
 MaybeError ScopedCommandRecordingContext::FlushUniformBuffer() const {
     if (Get()->mUniformBufferDirty) {
-        auto scopedUseUniformBuffer = Get()->mUniformBuffer->UseInternal();
+        if (!mUniformBufferInUse) {
+            mUniformBufferInUse = Get()->mUniformBuffer->UseInternal();
+        }
         DAWN_TRY(Get()->mUniformBuffer->Write(this, 0, Get()->mUniformBufferData.data(),
                                               Get()->mUniformBufferData.size() * sizeof(uint32_t)));
         Get()->mUniformBufferDirty = false;
@@ -349,11 +359,8 @@ bool CommandRecordingContext::IsValid() const {
 
 void CommandRecordingContext::Destroy() {
     // mDevice could be null due to failure of initialization.
-    if (!mDevice) {
-        return;
-    }
+    DAWN_ASSERT(!mDevice || mDevice->IsLockedByCurrentThreadIfNeeded());
 
-    DAWN_ASSERT(mDevice->IsLockedByCurrentThreadIfNeeded());
     mIsOpen = false;
     mUniformBuffer = nullptr;
     mDevice = nullptr;

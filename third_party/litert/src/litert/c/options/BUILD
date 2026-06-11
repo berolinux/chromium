@@ -121,6 +121,7 @@ cc_library(
         "//litert/c/internal:litert_options_helper",
         "//litert/cc:litert_macros",
         "//litert/core:litert_toml_parser",
+        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
     ],
 )
@@ -192,13 +193,25 @@ cc_library(
     hdrs = ["litert_samsung_options.h"],
     deps = [
         "//litert/c:litert_common",
-        "//litert/c:litert_opaque_options",
         "//litert/c/internal:litert_options_helper",
         "//litert/cc:litert_macros",
+        "//litert/core:litert_toml_parser",
         "@com_google_absl//absl/strings:string_view",
     ],
     # Keep the symbols in libLiteRtRuntimeCApi.dylib.
     alwayslink = 1,
+)
+
+cc_test(
+    name = "litert_samsung_options_test",
+    srcs = ["litert_samsung_options_test.cc"],
+    deps = [
+        ":litert_samsung_options",
+        "//litert/c:litert_common",
+        "//litert/test:matchers",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_googletest//:gtest_main",
+    ],
 )
 
 cc_library(

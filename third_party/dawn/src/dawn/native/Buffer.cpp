@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/Buffer.h"
 
 #include <atomic>
@@ -80,7 +85,7 @@ class ErrorBuffer final : public BufferBase {
     bool IsCPUWritableAtCreation() const override { return true; }
 
     MaybeError MapAtCreationImpl() override {
-        DAWN_ASSERT(mFakeMappedData == nullptr);
+        DAWN_CHECK(mFakeMappedData == nullptr);
 
         // Check that the size can be used to allocate mFakeMappedData. A malloc(0)
         // is invalid, and on 32bit systems we should avoid a narrowing conversion that
@@ -255,7 +260,7 @@ class BufferBase::MapAsyncEvent final : public EventManager::TrackedEvent {
           mCallback(callbackInfo.callback),
           mUserdata1(callbackInfo.userdata1),
           mUserdata2(callbackInfo.userdata2) {
-        DAWN_ASSERT(mStatus != WGPUMapAsyncStatus_Success);
+        DAWN_CHECK(mStatus != WGPUMapAsyncStatus_Success);
     }
 
     ~MapAsyncEvent() override { EnsureComplete(EventCompletionType::Shutdown); }
@@ -265,7 +270,7 @@ class BufferBase::MapAsyncEvent final : public EventManager::TrackedEvent {
     //
     // `BufferBase::mPendingMapMutex` must locked before this function is called!
     void UnmapEarly(std::string_view abortMessage) {
-        DAWN_ASSERT(mStatus == WGPUMapAsyncStatus_Success);
+        DAWN_CHECK(mStatus == WGPUMapAsyncStatus_Success);
         mStatus = WGPUMapAsyncStatus_Aborted;
         mErrorMessage = abortMessage;
     }
@@ -309,7 +314,7 @@ class BufferBase::MapAsyncEvent final : public EventManager::TrackedEvent {
             Mutex::AutoLock lock(&buffer->mPendingMapMutex);
             if (mStatus == WGPUMapAsyncStatus_Success) {
                 // Complete() happened before Unmap().
-                DAWN_ASSERT(buffer->mPendingMapEvent);
+                DAWN_CHECK(buffer->mPendingMapEvent);
                 buffer->mPendingMapEvent = nullptr;
             }
         }
@@ -317,17 +322,17 @@ class BufferBase::MapAsyncEvent final : public EventManager::TrackedEvent {
         // UnmapEarly() either already ran or will never run so `mErrorMessage` is safe to access
         // without the mutex.
         if (mStatus != WGPUMapAsyncStatus_Success) {
-            DAWN_ASSERT(!mErrorMessage.empty());
+            DAWN_CHECK(!mErrorMessage.empty());
             RunCallback(mStatus, mErrorMessage);
             return;
         }
 
-        DAWN_ASSERT(buffer);
+        DAWN_CHECK(buffer);
         MaybeError result = buffer->FinalizeMap(BufferState::Mapped);
         buffer->mState.notify_all();
         if (result.IsError()) {
             auto error = result.AcquireError();
-            DAWN_ASSERT(error->GetType() != InternalErrorType::Validation);
+            DAWN_CHECK(error->GetType() != InternalErrorType::Validation);
             std::string errorMsg = error->GetFormattedMessage();
             std::ignore = buffer->GetDevice()->ConsumedError(std::move(error));
             RunCallback(WGPUMapAsyncStatus_Error, errorMsg);
@@ -455,13 +460,13 @@ BufferBase::BufferBase(DeviceBase* device,
 
 BufferBase::~BufferBase() {
     BufferState state = mState.load(std::memory_order::acquire);
-    DAWN_ASSERT(state == BufferState::Unmapped || state == BufferState::Destroyed ||
-                state == BufferState::SharedMemoryNoAccess ||
-                // Happens if the buffer was created mappedAtCreation *after* device destroy.
-                // TODO(crbug.com/42241190): This shouldn't be needed once the issue above is fixed,
-                // because then bufferState will just be Destroyed.
-                (state == BufferState::MappedAtCreation &&
-                 GetDevice()->GetState() == DeviceBase::State::Destroyed));
+    DAWN_CHECK(state == BufferState::Unmapped || state == BufferState::Destroyed ||
+               state == BufferState::SharedMemoryNoAccess ||
+               // Happens if the buffer was created mappedAtCreation *after* device destroy.
+               // TODO(crbug.com/42241190): This shouldn't be needed once the issue above is fixed,
+               // because then bufferState will just be Destroyed.
+               (state == BufferState::MappedAtCreation &&
+                GetDevice()->GetState() == DeviceBase::State::Destroyed));
 }
 
 void BufferBase::DestroyImpl(DestroyReason reason) {
@@ -525,17 +530,16 @@ uint64_t BufferBase::GetSize() const {
 
 uint64_t BufferBase::GetAllocatedSize() const {
     // The backend must initialize this value.
-    DAWN_ASSERT(mAllocatedSize != 0);
-    return mAllocatedSize;
+    return mAllocatedSize.value();
 }
 
 wgpu::BufferUsage BufferBase::GetInternalUsage() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mInternalUsage;
 }
 
 wgpu::BufferUsage BufferBase::GetUsage() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mUsage;
 }
 
@@ -551,7 +555,7 @@ wgpu::BufferMapState BufferBase::APIGetMapState() const {
         case BufferState::PendingMap:
             return wgpu::BufferMapState::Pending;
         case BufferState::Unmapped:
-            DAWN_ASSERT(!mIsHostMapped);
+            DAWN_CHECK(!mIsHostMapped);
             ABSL_FALLTHROUGH_INTENDED;
         case BufferState::Destroyed:
         case BufferState::InUse:
@@ -567,8 +571,8 @@ MaybeError BufferBase::FinalizeMap(BufferState newState) {
     //   1) Nominal: PendingMap -> Mapped
     //   2) MappedAtCreation case because initial state is unmapped: Unmapped -> MappedAtCreation.
     BufferState oldState = mState.load(std::memory_order::acquire);
-    DAWN_ASSERT((oldState == BufferState::PendingMap && newState == BufferState::Mapped) ||
-                (oldState == BufferState::Unmapped && newState == BufferState::MappedAtCreation));
+    DAWN_CHECK((oldState == BufferState::PendingMap && newState == BufferState::Mapped) ||
+               (oldState == BufferState::Unmapped && newState == BufferState::MappedAtCreation));
 
     DAWN_TRY_WITH_CLEANUP(FinalizeMapImpl(newState),
                           { mState.store(BufferState::Unmapped, std::memory_order::release); });
@@ -616,7 +620,7 @@ MaybeError BufferBase::MapAtCreation() {
 }
 
 ResultOrError<bool> BufferBase::MapAtCreationInternal() {
-    DAWN_ASSERT(mState.load(std::memory_order::acquire) == BufferState::Unmapped);
+    DAWN_CHECK(mState.load(std::memory_order::acquire) == BufferState::Unmapped);
     Ref<BufferBase> stagingBuffer;
 
     // 0-sized buffers are not supposed to be written to. Return back any non-null pointer.
@@ -676,7 +680,7 @@ BufferBase::ScopedUseBuffer BufferBase::UseInternal() {
 }
 
 ResultOrError<BufferBase::ScopedUseBuffer> BufferBase::ValidateCanUseOnQueueNow() {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
 
     switch (BufferState state = mState.load(std::memory_order::acquire)) {
         case BufferState::Destroyed:
@@ -708,7 +712,7 @@ Future BufferBase::APIMapAsync(wgpu::MapMode mode,
                                const WGPUBufferMapCallbackInfo& callbackInfo) {
     // TODO(crbug.com/dawn/2052): Once we always return a future, change this to log to the instance
     // (note, not raise a validation error to the device) and return the null future.
-    DAWN_ASSERT(callbackInfo.nextInChain == nullptr);
+    DAWN_CHECK(callbackInfo.nextInChain == nullptr);
 
     Ref<MapAsyncEvent> event;
     {
@@ -764,13 +768,13 @@ Future BufferBase::APIMapAsync(wgpu::MapMode mode,
             event =
                 AcquireRef(new MapAsyncEvent(GetDevice(), this, callbackInfo, mLastUsageSerial));
             mMappedPointer = nullptr;
-            DAWN_ASSERT(!mPendingMapEvent);
+            DAWN_CHECK(!mPendingMapEvent);
             mPendingMapEvent = event;
             mState.store(BufferState::PendingMap, std::memory_order::release);
         }
     }
 
-    DAWN_ASSERT(event);
+    DAWN_CHECK(event);
     FutureID futureID = GetInstance()->GetEventManager()->TrackEvent(std::move(event));
     return {futureID};
 }
@@ -828,7 +832,7 @@ uint64_t BufferBase::APIGetSize() const {
 }
 
 MaybeError BufferBase::CopyFromStagingBuffer() {
-    DAWN_ASSERT(mStagingBuffer != nullptr && mSize != 0);
+    DAWN_CHECK(mStagingBuffer != nullptr && mSize != 0);
 
     auto deviceGuard = GetDevice()->GetGuard();
 
@@ -881,7 +885,7 @@ MaybeError BufferBase::Unmap(bool forDestroy) {
         case BufferState::Unmapped:
             return {};
         case BufferState::SharedMemoryNoAccess:
-            break;
+            return DAWN_VALIDATION_ERROR("%s unmapped without shared memory access.", this);
         case BufferState::PendingMap:
         case BufferState::Destroyed:
             // UnmapInternal() already handled waiting for PendingMap to be done so there must have
@@ -991,8 +995,8 @@ bool BufferBase::CanGetMappedRange(bool writable, size_t offset, size_t size) co
             break;
 
         case BufferState::Mapped:
-            DAWN_ASSERT(bool{mMapMode & wgpu::MapMode::Read} ^
-                        bool{mMapMode & wgpu::MapMode::Write});
+            DAWN_CHECK(bool{mMapMode & wgpu::MapMode::Read} ^
+                       bool{mMapMode & wgpu::MapMode::Write});
             if (writable && (mMapMode & wgpu::MapMode::Write) == 0) {
                 GetDevice()->EmitLog(
                     wgpu::LoggingType::Error,
@@ -1099,7 +1103,7 @@ bool BufferBase::IsFullBufferRange(uint64_t offset, uint64_t size) const {
 }
 
 void BufferBase::DumpMemoryStatistics(MemoryDump* dump, const char* prefix) const {
-    DAWN_ASSERT(IsAlive() && !IsError());
+    DAWN_CHECK(IsAlive() && !IsError());
     std::string name = absl::StrFormat("%s/buffer_%p", prefix, static_cast<const void*>(this));
     dump->AddScalar(name.c_str(), MemoryDump::kNameSize, MemoryDump::kUnitsBytes,
                     GetAllocatedSize());
@@ -1109,7 +1113,7 @@ void BufferBase::DumpMemoryStatistics(MemoryDump* dump, const char* prefix) cons
 
 ResultOrError<Ref<TexelBufferViewBase>> BufferBase::CreateTexelView(
     const TexelBufferViewDescriptor* descriptor) {
-    DAWN_ASSERT(descriptor != nullptr);
+    DAWN_CHECK(descriptor != nullptr);
     return GetDevice()->CreateTexelBufferView(this, descriptor);
 }
 
@@ -1138,7 +1142,7 @@ MaybeError BufferBase::TransitionState(BufferState currentState, BufferState des
 BufferBase::ScopedUseBuffer::ScopedUseBuffer() = default;
 
 BufferBase::ScopedUseBuffer::ScopedUseBuffer(BufferBase* buffer) : mBuffer(buffer) {
-    DAWN_ASSERT(mBuffer);
+    DAWN_CHECK(mBuffer);
     DAWN_ASSERT(mBuffer->mState.load(std::memory_order::relaxed) == BufferState::InUse);
 }
 
@@ -1159,7 +1163,7 @@ BufferBase::ScopedUseBuffer& BufferBase::ScopedUseBuffer::operator=(ScopedUseBuf
 }
 
 void BufferBase::ScopedUseBuffer::Release() {
-    DAWN_ASSERT(mBuffer);
+    DAWN_CHECK(mBuffer);
     mBuffer = nullptr;
 }
 

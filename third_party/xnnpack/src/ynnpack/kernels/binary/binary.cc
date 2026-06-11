@@ -29,7 +29,8 @@ namespace {
 template <typename T, typename Operator>
 void binary_impl(size_t m, size_t n, size_t stride_a_m, size_t stride_a_n,
                  const void* va, size_t stride_b_m, size_t stride_b_n,
-                 const void* vb, size_t stride_x_m, void* vx) {
+                 const void* vb, size_t stride_x_m, void* vx,
+                 const binary_params*) {
   auto a = reinterpret_cast<const T*>(va);
   auto b = reinterpret_cast<const T*>(vb);
   auto x = reinterpret_cast<T*>(vx);
@@ -195,7 +196,7 @@ binary_kernel_fn get_binary_kernel(ynn_binary_operator op, ynn_type type_a,
       op == ynn_binary_##op_type) {                          \
     if (type_of<A>() == type_a && type_of<B>() == type_b &&  \
         type_of<X>() == type_x) {                            \
-      YNN_LOG_INFO() << "Using binary kernel " << #name;     \
+      YNN_LOG_DEBUG() << "Using binary kernel " << #name;    \
       return name;                                           \
     }                                                        \
   }

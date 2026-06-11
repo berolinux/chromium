@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/EventManager.h"
 
 #include <algorithm>
@@ -104,7 +109,7 @@ struct ExtractWaitListEventAndReadyStateTraits {
     using value_type = std::pair<Ref<WaitListEvent>, bool*>;
 
     static value_type Deref(const WrappedIter& wrappedIt) {
-        DAWN_ASSERT(wrappedIt->event->GetIfWaitListEvent());
+        DAWN_CHECK(wrappedIt->event->GetIfWaitListEvent());
         return {wrappedIt->event->GetIfWaitListEvent(), &wrappedIt->ready};
     }
 };
@@ -250,29 +255,6 @@ EventManager::~EventManager() {
     });
 }
 
-MaybeError EventManager::Initialize(const UnpackedPtr<InstanceDescriptor>& descriptor) {
-    if (descriptor) {
-        for (auto feature :
-             std::span(descriptor->requiredFeatures, descriptor->requiredFeatureCount)) {
-            if (feature == wgpu::InstanceFeatureName::TimedWaitAny) {
-                mTimedWaitAnyEnable = true;
-                break;
-            }
-        }
-        if (descriptor->requiredLimits) {
-            mTimedWaitAnyMaxCount = std::max(kTimedWaitAnyMaxCountDefault,
-                                             descriptor->requiredLimits->timedWaitAnyMaxCount);
-        }
-    }
-    if (mTimedWaitAnyMaxCount > kTimedWaitAnyMaxCountDefault) {
-        // We don't yet support a higher timedWaitAnyMaxCount because it would be complicated
-        // to implement on Windows, and it isn't that useful to implement only on non-Windows.
-        return DAWN_VALIDATION_ERROR("Requested timedWaitAnyMaxCount is not supported");
-    }
-
-    return {};
-}
-
 FutureID EventManager::TrackEvent(Ref<TrackedEvent>&& event) {
     if (!ValidateCallbackMode(ToAPI(event->mCallbackMode))) {
         mInstance->EmitLog(WGPULoggingType_Error,
@@ -375,7 +357,7 @@ bool EventManager::ProcessPollEvents() {
     if (waitStatus == wgpu::WaitStatus::TimedOut) {
         return hasProgressingEvents;
     }
-    DAWN_ASSERT(waitStatus == wgpu::WaitStatus::Success);
+    DAWN_CHECK(waitStatus == wgpu::WaitStatus::Success);
 
     // Enforce callback ordering.
     auto readyEnd = PrepareReadyCallbacks(futures);
@@ -404,23 +386,7 @@ bool EventManager::ProcessPollEvents() {
 }
 
 wgpu::WaitStatus EventManager::WaitAny(size_t count, FutureWaitInfo* infos, Nanoseconds timeout) {
-    // Validate for feature support.
-    if (timeout > Nanoseconds(0)) {
-        if (!mTimedWaitAnyEnable) {
-            mInstance->EmitLog(WGPULoggingType_Error,
-                               "Timeout waits are either not enabled or not supported.");
-            return wgpu::WaitStatus::Error;
-        }
-        if (count > mTimedWaitAnyMaxCount) {
-            mInstance->EmitLog(
-                WGPULoggingType_Error,
-                absl::StrFormat("Number of futures to wait on (%d) exceeds maximum (%d).", count,
-                                mTimedWaitAnyMaxCount));
-            return wgpu::WaitStatus::Error;
-        }
-        // UnsupportedMixedSources is validated later, in WaitImpl.
-    }
-
+    // Feature support should already be validated for by the Instance.
     if (count == 0) {
         return wgpu::WaitStatus::Success;
     }
@@ -435,8 +401,8 @@ wgpu::WaitStatus EventManager::WaitAny(size_t count, FutureWaitInfo* infos, Nano
             FutureID futureID = infos[i].future.id;
 
             // Check for cases that are undefined behavior in the API contract.
-            DAWN_ASSERT(futureID != 0);
-            DAWN_ASSERT(futureID < firstInvalidFutureID);
+            DAWN_CHECK(futureID != 0);
+            DAWN_CHECK(futureID < firstInvalidFutureID);
 
             // Try to find the event, if we don't find it, we can assume that it has already been
             // completed.
@@ -456,7 +422,7 @@ wgpu::WaitStatus EventManager::WaitAny(size_t count, FutureWaitInfo* infos, Nano
         return wgpu::WaitStatus::Success;
     }
     // Otherwise, we should have successfully looked up all of them.
-    DAWN_ASSERT(futures.size() == count);
+    DAWN_CHECK(futures.size() == count);
 
     wgpu::WaitStatus waitStatus = WaitImpl(mInstance, futures, timeout);
     if (waitStatus != wgpu::WaitStatus::Success) {
@@ -530,7 +496,7 @@ EventManager::TrackedEvent::TrackedEvent(wgpu::CallbackMode callbackMode, NonPro
       mIsProgressing(false) {}
 
 EventManager::TrackedEvent::~TrackedEvent() {
-    DAWN_ASSERT(mFutureID != kNullFutureID);
+    DAWN_CHECK(mFutureID != kNullFutureID);
 #if defined(DAWN_ENABLE_ASSERTS)
     std::call_once(mFlag, []() { DAWN_ASSERT(false); });
 #endif

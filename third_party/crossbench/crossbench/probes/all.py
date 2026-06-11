@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING, Type
 from crossbench.probes.android_logcat import LogcatAndroidProbe
 from crossbench.probes.cb_perfetto.perfetto import PerfettoProbe
 from crossbench.probes.cb_perfetto.tracing import TracingProbe
+from crossbench.probes.cdp_endpoint import CDPEndpointProbe
 from crossbench.probes.chrome_histograms import ChromeHistogramsProbe
 from crossbench.probes.chromium_pgo import ChromiumPgoProbe
+from crossbench.probes.crashdump import CrashdumpProbe
 from crossbench.probes.debugger import DebuggerProbe
 from crossbench.probes.downloads import DownloadsProbe
 from crossbench.probes.dtrace import DTraceProbe
@@ -70,6 +72,7 @@ NON_CONFIGURABLE_INTERNAL_PROBES: InternalProbeTuple = (
     ErrorsProbe,
     LogProbe,
     SystemDetailsProbe,
+    CrashdumpProbe,
 )
 # Internal probes that are configurable by command line flags but always
 # installed.
@@ -91,6 +94,7 @@ assert DEFAULT_INTERNAL_PROBES[1] == DurationsProbe
 # Probes that can be used on arbitrary stories and may be user configurable.
 GENERAL_PURPOSE_PROBES: tuple[Type[Probe], ...] = (
     BrowserProfilingProbe,
+    CDPEndpointProbe,
     ChromeHistogramsProbe,
     ChromiumPgoProbe,
     DebuggerProbe,

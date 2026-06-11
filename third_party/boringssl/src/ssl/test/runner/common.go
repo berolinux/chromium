@@ -329,6 +329,11 @@ const (
 	signatureEd25519 signatureAlgorithm = 0x0807
 	signatureEd448   signatureAlgorithm = 0x0808
 
+	// ML-DSA algorithms (draft-ietf-tls-mldsa-02)
+	signatureMLDSA44 signatureAlgorithm = 0x0904
+	signatureMLDSA65 signatureAlgorithm = 0x0905
+	signatureMLDSA87 signatureAlgorithm = 0x0906
+
 	// draft-ietf-tls-tls13-pkcs1-00
 	signatureRSAPKCS1WithSHA256Legacy signatureAlgorithm = 0x0420
 
@@ -412,6 +417,7 @@ type ConnectionState struct {
 	PeerApplicationSettingsOld []byte                // the old application settings received from the peer
 	ECHAccepted                bool                  // whether ECH was accepted on this connection
 	SelectedPSK                *Credential           // the selected PSK, if any
+	PeerRawPublicKey           []byte                // the SubjectPublicKeyInfo bytes of a RPK received from the peer
 }
 
 // ClientAuthType declares the policy the server will follow for
@@ -452,6 +458,7 @@ type ClientSessionState struct {
 	localApplicationSettingsOld []byte
 	peerApplicationSettingsOld  []byte
 	resumptionAcrossNames       bool
+	serverRawPublicKey          []byte
 }
 
 // ClientSessionCache is a cache of ClientSessionState objects that can be used
@@ -1530,8 +1537,9 @@ type ProtocolBugs struct {
 	// advertise all configured cipher suite values.
 	AdvertiseAllConfiguredCiphers bool
 
-	// EmptyCertificateList, if true, causes the server to send an empty
-	// certificate list in the Certificate message.
+	// EmptyCertificateList, if true, causes the server or client to send an empty
+	// certificate list in the Certificate message. For a TLS 1.2 RawPublicKey
+	// Certificate (RFC 7250), this causes the SubjectPublicKeyInfo to be empty.
 	EmptyCertificateList bool
 
 	// ExpectNewTicket, if true, causes the client to abort if it does not
@@ -2252,7 +2260,7 @@ type ProtocolBugs struct {
 	// exactly the given values.
 	ExpectClientCertificateTypes []CertificateType
 
-	// ExpectServerCertificateTypes, if not nil, causes the server to
+	// ExpectServerCertificateTypes, if not nil, causes the server or client to
 	// expect the server_certificate_type extension sent by the peer to contain
 	// exactly the given values.
 	ExpectServerCertificateTypes []CertificateType
@@ -2261,6 +2269,22 @@ type ProtocolBugs struct {
 	// send a client_certificate_type extension containing the given values.
 	// For a server, this may not contain more than 1 value.
 	SendClientCertificateTypes []CertificateType
+
+	// SendServerCertificateTypes, if not nil, causes the server or client to
+	// send a server_certificate_type extension containing the given values.
+	// For a server, this may not contain more than 1 value.
+	SendServerCertificateTypes []CertificateType
+
+	// SendEmptyCertificateAuthorities, if true, causes a TLS 1.3 client or
+	// server to send an empty certificate_authorities extension, instead of
+	// omitting the extension.
+	SendEmptyCertificateAuthorities bool
+
+	// ExtensionsWithTrailingData specifies a list of extensions to include
+	// trailing data in.
+	// TODO(crbug.com/505803427): Currently only implemented for ClientHello and
+	// CertificateRequest.
+	ExtensionsWithTrailingData []uint16
 }
 
 func (c *Config) serverInit() {
@@ -2397,13 +2421,27 @@ const (
 	CredentialTypeDelegated
 	CredentialTypeSPAKE2PlusV1
 	CredentialTypePreSharedKey
+	CredentialTypeRawPublicKey
 )
+
+func (c CredentialType) CertificateType() CertificateType {
+	switch c {
+	case CredentialTypeX509, CredentialTypeDelegated:
+		return certTypeX509
+	case CredentialTypeRawPublicKey:
+		return certTypeRawPublicKey
+	default:
+		panic("Unexpected credential type")
+	}
+}
 
 // A Credential is a certificate chain and private key that a TLS endpoint may
 // use to authenticate.
 type Credential struct {
 	Type CredentialType
 	// Certificate is a chain of one or more certificates, leaf first.
+	// For a RawPublicKey credential, this contains exactly one element, which
+	// holds the SubjectPublicKeyInfo data of the raw public key.
 	Certificate [][]byte
 	// RootCertificate is the certificate that issued this chain.
 	RootCertificate []byte

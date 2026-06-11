@@ -19,50 +19,73 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "litert/c/internal/litert_logging.h"
+#include "litert/c/internal/litert_logging_helper.h"
 #include "litert/c/litert_common.h"
 #include "litert/c/litert_model.h"
+#include "litert/c/options/litert_samsung_options.h"
+#include "litert/cc/internal/litert_context_wrapper.h"
 #include "litert/cc/internal/litert_extended_model.h"
+#include "litert/cc/internal/litert_handle.h"
+#include "litert/cc/internal/litert_opaque_options_wrapper.h"
+#include "litert/cc/internal/litert_options_wrapper.h"
 #include "litert/cc/litert_common.h"
-#include "litert/cc/litert_environment_options.h"
 #include "litert/cc/litert_expected.h"
 #include "litert/cc/litert_macros.h"
-#include "litert/cc/litert_opaque_options.h"
-#include "litert/cc/litert_options.h"
 #include "litert/cc/options/litert_samsung_options.h"
 #include "litert/vendors/c/litert_compiler_plugin.h"
-#include "litert/vendors/cc/options_helper.h"
 #include "litert/vendors/samsung/ai_litecore_manager.h"
 #include "litert/vendors/samsung/compiler/compile_model.h"
 #include "litert/vendors/samsung/compiler/create_model.h"
 #include "litert/vendors/samsung/soc_model.h"
 
 class LiteRtCompilerPluginT {
-  // Plugins can hold state.
  public:
   using SamsungOptions = ::litert::samsung::SamsungOptions;
 
-  LiteRtCompilerPluginT(LiteRtEnvironmentOptions env, LiteRtOptions options) {
-    std::tie(opts_, opq_, samsung_opts_) =
-        litert::ParseOptions<SamsungOptions>(options);
+  LiteRtCompilerPluginT(const LiteRtCompilerContext* ctx,
+                        LiteRtEnvironmentOptions env, LiteRtOptions options) {
+    if (options == nullptr) {
+      return;
+    }
+    compiler_opts_ = litert::internal::OptionsWrapper(
+        litert::internal::ContextWrapper(ctx), options, litert::OwnHandle::kNo);
+    auto opaques_status = compiler_opts_->GetOpaqueOptions();
+    if (!opaques_status) {
+      return;
+    }
+
+    auto target_opq =
+        opaques_status->FindOpaqueOptions(LrtSamsungOptionsGetIdentifier());
+    if (!target_opq) {
+      return;
+    }
+    const char* payload = static_cast<const char*>(target_opq.Value());
+    LrtSamsungOptions samsung_options;
+    auto status = LrtCreateSamsungOptionsFromToml(payload, &samsung_options);
+    if (status == kLiteRtStatusOk) {
+      samsung_opts_ = SamsungOptions(samsung_options);
+    } else {
+      LITERT_LOG(LITERT_ERROR, "Failed to parse samsung options: %d", status);
+    }
   }
 
   ::litert::Expected<SamsungOptions>& GetSamsungOptions() {
     return samsung_opts_;
   }
 
-  ::litert::Expected<litert::OpaqueOptions>& GetOpaqueOptions() { return opq_; }
+  ::litert::Expected<litert::internal::OpaqueOptionsWrapper>&
+  GetOpaqueOptions() {
+    return opq_;
+  }
 
  private:
-  litert::Expected<litert::EnvironmentOptions> env_ = litert::Error(
-      litert::Status::kErrorInvalidArgument, "Null environment options");
-  litert::Expected<litert::Options> opts_ =
-      litert::Error(litert::Status::kErrorInvalidArgument, "Null options");
-  litert::Expected<litert::OpaqueOptions> opq_ = litert::Error(
+  litert::Expected<litert::internal::OptionsWrapper> compiler_opts_ =
+      litert::Error(kLiteRtStatusErrorInvalidArgument, "Null options");
+  litert::Expected<litert::internal::OpaqueOptionsWrapper> opq_ = litert::Error(
       litert::Status::kErrorInvalidArgument, "Null opaque options");
   litert::Expected<SamsungOptions> samsung_opts_ = litert::Error(
       litert::Status::kErrorInvalidArgument, "Null google tensor options");
@@ -181,10 +204,13 @@ void LiteRtDestroyCompiledResult(LiteRtCompiledResult compiled_result) {
   LITERT_LOG(LITERT_INFO, "Destroy compiled result");
 }
 
-LiteRtStatus LiteRtCreateCompilerPlugin(LiteRtCompilerPlugin* compiler_plugin,
-                                        LiteRtEnvironmentOptions env,
-                                        LiteRtOptions options) {
-  *compiler_plugin = new LiteRtCompilerPluginT(env, options);
+LiteRtStatus LiteRtCreateCompilerPlugin(
+    const LiteRtCompilerContext* compiler_context,
+    LiteRtCompilerPlugin* compiler_plugin, LiteRtEnvironmentOptions env,
+    LiteRtOptions options) {
+  LiteRtPropagateMinLoggerSeverity(env);
+
+  *compiler_plugin = new LiteRtCompilerPluginT(compiler_context, env, options);
   return kLiteRtStatusOk;
 }
 
@@ -231,8 +257,8 @@ LiteRtStatus LiteRtCompilerPluginCompile(
                             litert::samsung::GetSocModelID(soc_model));
     LITERT_ASSIGN_OR_RETURN(
         auto compiled_binary,
-        ::litert::samsung::Compile(ai_lite_core.get(), graph_buffer,
-                                   soc_model_id));
+        litert::samsung::Compile(ai_lite_core.get(), graph_buffer,
+                                 soc_model_id));
 
     result->byte_code[i] = std::move(compiled_binary);
     LITERT_LOG(LITERT_INFO, "Compile output: %ld bytes",
@@ -242,5 +268,19 @@ LiteRtStatus LiteRtCompilerPluginCompile(
 
   *compiled_result = result.release();
 
+  return kLiteRtStatusOk;
+}
+
+LiteRtStatus LiteRtCompilerPluginRegisterAllTransformations(
+    LiteRtCompilerPlugin compiler_plugin,
+    LiteRtTransformation** transformations, LiteRtParamIndex* num_patterns) {
+  *num_patterns = 0;
+  return kLiteRtStatusOk;
+}
+
+LiteRtStatus LiteRtCompilerPluginCheckCompilerCompatibility(
+    LiteRtApiVersion api_version, LiteRtCompilerPlugin compiler_plugin,
+    LiteRtEnvironmentOptions env, LiteRtOptions options,
+    const char* soc_model_name) {
   return kLiteRtStatusOk;
 }

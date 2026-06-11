@@ -18,29 +18,37 @@ set(LITERT_C_INTERNAL_HEADERS
     internal/litert_accelerator.h
     internal/litert_accelerator_def.h
     internal/litert_accelerator_registration.h
+    internal/litert_compiler_context.h
     internal/litert_delegate_wrapper.h
     internal/litert_dispatch_delegate.h
     internal/litert_external_litert_buffer_context.h
     internal/litert_logging.h
+    internal/litert_logging_helper.h
+    internal/litert_logging_helper_with_runtime_context.h
     internal/litert_options_helper.h
     internal/litert_runtime_c_api.h
     internal/litert_runtime_context.h
     internal/litert_scheduling_info.h
+    internal/litert_static_accelerator_registry.h
     internal/litert_tensor_buffer_registry.h
 )
 
 set(LITERT_C_INTERNAL_SOURCES
     internal/litert_accelerator.cc
     internal/litert_accelerator_registration.cc
+    internal/litert_compiler_context.cc
     internal/litert_delegate_wrapper.cc
     internal/litert_external_litert_buffer_context.cc
     internal/litert_runtime_context.cc
+    internal/litert_static_accelerator_registry.cc
     internal/litert_tensor_buffer_registry.cc
 )
 
 set(LITERT_C_INTERNAL_ALL_SOURCES
     ${LITERT_C_INTERNAL_SOURCES}
     internal/litert_logging.cc
+    internal/litert_logging_helper.cc
+    internal/litert_logging_helper_with_runtime_context.cc
 )
 
 file(GLOB LITERT_C_INTERNAL_DISCOVERED_HEADERS

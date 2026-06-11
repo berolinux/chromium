@@ -119,6 +119,8 @@ xnnpack_cxx_library(
         ":vunary_microkernel_tester",
     ],
 ) for kernel in [
+    "bf16_f32_vcvt",
+    "bf16_qs8_vcvt",
     "f16_f32_vcvt",
     "f16_qs8_vcvt",
     "f16_qu8_vcvt",
@@ -142,6 +144,7 @@ xnnpack_cxx_library(
     "f16_vsqr",
     "f16_vsqrt",
     "f16_vtanh",
+    "f32_bf16_vcvt",
     "f32_f16_vcvt",
     "f32_qs8_vcvt",
     "f32_qu8_vcvt",
@@ -438,17 +441,6 @@ xnnpack_unit_test(
 )
 
 xnnpack_unit_test(
-    name = "f32_igemm_relu_test",
-    srcs = [
-        "f32-igemm-relu.cc",
-        "f32-igemm-relu-2.cc",
-    ],
-    deps = MICROKERNEL_TEST_DEPS + [
-        ":gemm_microkernel_tester",
-    ],
-)
-
-xnnpack_unit_test(
     name = "f32_igemm_minmax_test",
     srcs = [
         "f32-igemm-minmax.cc",
@@ -516,17 +508,6 @@ xnnpack_unit_test(
 )
 
 xnnpack_unit_test(
-    name = "f32_gemm_relu_test",
-    srcs = [
-        "f32-gemm-relu.cc",
-        "f32-gemm-relu-2.cc",
-    ],
-    deps = MICROKERNEL_TEST_DEPS + [
-        ":gemm_microkernel_tester",
-    ],
-)
-
-xnnpack_unit_test(
     name = "f32_gemm_minmax_test",
     srcs = [
         "f32-gemm-minmax.cc",
@@ -551,16 +532,6 @@ xnnpack_unit_test(
     name = "f32_qc8w_gemm_test",
     srcs = [
         "f32-qc8w-gemm.cc",
-    ],
-    deps = MICROKERNEL_TEST_DEPS + [
-        ":gemm_microkernel_tester",
-    ],
-)
-
-xnnpack_unit_test(
-    name = "f32_qc8w_gemm_relu_test",
-    srcs = [
-        "f32-qc8w-gemm-relu.cc",
     ],
     deps = MICROKERNEL_TEST_DEPS + [
         ":gemm_microkernel_tester",

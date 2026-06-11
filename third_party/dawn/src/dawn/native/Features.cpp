@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/Features.h"
 
 #include <array>
@@ -171,8 +176,9 @@ static constexpr FeatureEnumAndInfo kFeatureInfo[] = {
       "implicit_device_synchronization.md",
       FeatureInfo::FeatureState::Stable}},
     {Feature::TransientAttachments,
-     {"Support transient attachments that allow render pass operations to stay in tile memory, "
-      "avoiding VRAM traffic and potentially avoiding VRAM allocation for the textures.",
+     {"Presence of this feature on an Adapter is a hint indicating that the TransientAttachment "
+      "usage will be used by the backend. If it's not present, the usage is allowed, but it is a "
+      "no-op. Enabling this feature on a Device doesn't do anything.",
       "https://dawn.googlesource.com/dawn/+/refs/heads/main/docs/dawn/features/"
       "transient_attachments.md",
       FeatureInfo::FeatureState::Stable}},
@@ -471,12 +477,6 @@ static constexpr FeatureEnumAndInfo kFeatureInfo[] = {
       "https://dawn.googlesource.com/dawn/+/refs/heads/main/docs/dawn/features/"
       "render_pass_render_area.md",
       FeatureInfo::FeatureState::Experimental}},
-    {Feature::DawnNativeSpontaneousQueueEvents,
-     {"Support spontaneous queue event completion in native. When this feature is supported and "
-      "enabled, queue events may complete spontaneously on any thread.",
-      "https://github.com/webgpu-native/webgpu-headers/blob/main/doc/articles/"
-      "Asynchronous%20Operations.md",
-      FeatureInfo::FeatureState::Stable}},
 
     // Comment to separate the } so it is clearer what to copy-paste to add a feature.
 };

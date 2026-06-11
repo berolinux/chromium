@@ -30,18 +30,19 @@
 #include "absl/strings/str_format.h"  // from @com_google_absl
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "litert/c/internal/litert_logging.h"
+#include "litert/c/internal/litert_logging_helper.h"
 #include "litert/c/litert_common.h"
 #include "litert/c/litert_model.h"
 #include "litert/c/litert_op_code.h"
 #include "litert/c/litert_opaque_options.h"
 #include "litert/c/options/litert_mediatek_options.h"
+#include "litert/cc/internal/litert_context_wrapper.h"
 #include "litert/cc/internal/litert_extended_model.h"
 #include "litert/cc/internal/litert_handle.h"
-#include "litert/cc/litert_environment_options.h"
+#include "litert/cc/internal/litert_opaque_options_wrapper.h"
+#include "litert/cc/internal/litert_options_wrapper.h"
 #include "litert/cc/litert_expected.h"
 #include "litert/cc/litert_macros.h"
-#include "litert/cc/litert_opaque_options.h"
-#include "litert/cc/litert_options.h"
 #include "litert/vendors/c/litert_compiler_plugin.h"
 #include "litert/vendors/mediatek/compiler/compile_model.h"
 #include "litert/vendors/mediatek/compiler/create_model.h"
@@ -290,21 +291,19 @@ void LiteRtDestroyCompiledResult(LiteRtCompiledResult compiled_result) {
 
 class LiteRtCompilerPluginT {
  public:
-  LiteRtCompilerPluginT(LiteRtEnvironmentOptions env, LiteRtOptions options) {
+  LiteRtCompilerPluginT(const LiteRtCompilerContext* ctx,
+                        LiteRtEnvironmentOptions env, LiteRtOptions options) {
     const char* mt_payload = "";
     if (options) {
-      if (auto opts =
-              Expected<litert::Options>(options, litert::OwnHandle::kNo)) {
-        opq_ = opts->GetOpaqueOptions();
+      opts_ = litert::internal::OptionsWrapper(
+          litert::internal::ContextWrapper(ctx), options,
+          litert::OwnHandle::kNo);
+      if (opts_) {
+        opq_ = opts_->GetOpaqueOptions();
         if (opq_) {
-          const char* identifier;
-          void* payload;
-          if (LiteRtGetOpaqueOptionsIdentifier(opq_->Get(), &identifier) ==
-                  kLiteRtStatusOk &&
-              std::string(identifier) == "mediatek" &&
-              LiteRtGetOpaqueOptionsData(opq_->Get(), &payload) ==
-                  kLiteRtStatusOk) {
-            mt_payload = reinterpret_cast<const std::string*>(payload)->c_str();
+          auto target_opq_status = opq_->FindOpaqueOptions("mediatek");
+          if (target_opq_status) {
+            mt_payload = static_cast<const char*>(target_opq_status.Value());
           }
         }
       }
@@ -320,22 +319,30 @@ class LiteRtCompilerPluginT {
 
   LrtMediatekOptions* GetMediatekOptions() { return mediatek_opts_; }
 
-  ::litert::Expected<litert::OpaqueOptions>& GetOpaqueOptions() { return opq_; }
+  ::litert::Expected<litert::internal::OpaqueOptionsWrapper>&
+  GetOpaqueOptions() {
+    return opq_;
+  }
 
   void SetSubgraphIndex(int index) { subgraph_index_ = index; }
   int GetSubgraphIndex() const { return subgraph_index_; }
 
  private:
-  litert::Expected<litert::OpaqueOptions> opq_ =
+  litert::Expected<litert::internal::OptionsWrapper> opts_ =
+      litert::Error(kLiteRtStatusErrorInvalidArgument, "Null options");
+  litert::Expected<litert::internal::OpaqueOptionsWrapper> opq_ =
       litert::Error(kLiteRtStatusErrorInvalidArgument, "Null opaque options");
   LrtMediatekOptions* mediatek_opts_ = nullptr;
   int subgraph_index_ = 0;
 };
 
-LiteRtStatus LiteRtCreateCompilerPlugin(LiteRtCompilerPlugin* compiler_plugin,
-                                        LiteRtEnvironmentOptions env,
-                                        LiteRtOptions options) {
-  *compiler_plugin = new LiteRtCompilerPluginT(env, options);
+LiteRtStatus LiteRtCreateCompilerPlugin(
+    const LiteRtCompilerContext* compiler_context,
+    LiteRtCompilerPlugin* compiler_plugin, LiteRtEnvironmentOptions env,
+    LiteRtOptions options) {
+  LiteRtPropagateMinLoggerSeverity(env);
+
+  *compiler_plugin = new LiteRtCompilerPluginT(compiler_context, env, options);
   return kLiteRtStatusOk;
 }
 
@@ -564,7 +571,15 @@ LiteRtStatus LiteRtCompilerPluginCompile(
 
   auto& [opt_soc_model, api] = soc_and_api.Value();
 
+  // Record Neuron SDK version in bytecode schema for runtime compatibility
+  // check.
+  const auto& neuron_version = api->RuntimeVersion();
+  LITERT_LOG(LITERT_INFO, "Recording Neuron SDK version in bytecode: %u.%u.%u",
+             neuron_version.major, neuron_version.minor, neuron_version.patch);
+
   auto result = std::make_unique<LiteRtCompiledResultT>();
+  result->bytebuilder.SetNeuronVersion(
+      neuron_version.major, neuron_version.minor, neuron_version.patch);
 
   for (auto i = 0; i < num_partitions; ++i) {
     auto graph_name = absl::StrFormat("Partition_%d", i);
@@ -603,5 +618,31 @@ LiteRtStatus LiteRtCompilerPluginCheckCompilerCompatibility(
     LiteRtApiVersion api_version, LiteRtCompilerPlugin compiler_plugin,
     LiteRtEnvironmentOptions env, LiteRtOptions options,
     const char* soc_model_name) {
+  // Check LiteRt API version for backward compatibility.
+  static constexpr LiteRtApiVersion kApiVersion{LITERT_API_VERSION_MAJOR,
+                                                LITERT_API_VERSION_MINOR,
+                                                LITERT_API_VERSION_PATCH};
+  if (LiteRtCompareApiVersion(api_version, kApiVersion) > 0) {
+    LITERT_LOG(LITERT_ERROR,
+               "LiteRT API version too new for compiler plugin. Caller version "
+               "%d.%d.%d "
+               "requires plugin version <= %d.%d.%d.",
+               api_version.major, api_version.minor, api_version.patch,
+               kApiVersion.major, kApiVersion.minor, kApiVersion.patch);
+    return kLiteRtStatusErrorUnsupportedCompilerVersion;
+  }
+
+  // Check if the SoC model is supported.
+  if (soc_model_name != nullptr) {
+    auto soc_model = FindSocModel(soc_model_name);
+    if (!soc_model.has_value()) {
+      LITERT_LOG(LITERT_ERROR, "Unsupported SoC model: %s", soc_model_name);
+      return kLiteRtStatusErrorUnsupportedCompilerVersion;
+    }
+    LITERT_LOG(LITERT_INFO, "SoC model %s is supported", soc_model_name);
+  } else {
+    LITERT_LOG(LITERT_INFO, "SoC model name is not specified");
+  }
+
   return kLiteRtStatusOk;
 }

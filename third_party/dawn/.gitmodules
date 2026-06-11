@@ -149,13 +149,9 @@
 	path = third_party/abseil-cpp
 	url = https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp
 	gclient-condition = dawn_standalone
-[submodule "third_party/dxc"]
-	path = third_party/dxc
+[submodule "third_party/directx-shader-compiler/src"]
+	path = third_party/directx-shader-compiler/src
 	url = https://chromium.googlesource.com/external/github.com/microsoft/DirectXShaderCompiler
-[submodule "third_party/dxheaders"]
-	path = third_party/dxheaders
-	url = https://chromium.googlesource.com/external/github.com/microsoft/DirectX-Headers
-	gclient-condition = host_os != "win"
 [submodule "third_party/directx-headers/src"]
 	path = third_party/directx-headers/src
 	url = https://chromium.googlesource.com/external/github.com/microsoft/DirectX-Headers

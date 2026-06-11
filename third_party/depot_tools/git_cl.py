@@ -1035,7 +1035,8 @@ class Settings(object):
     def GetIsGerrit(self):
         """Return True if gerrit.host is set."""
         if self.is_gerrit is None:
-            self.is_gerrit = bool(self._GetConfig('gerrit.host', False))
+            val = self._GetConfig('gerrit.host')
+            self.is_gerrit = bool(val) and val.lower() != 'false'
         return self.is_gerrit
 
     def GetGerritSkipEnsureAuthenticated(self):
@@ -1873,6 +1874,10 @@ class Changelist(object):
         if patchset:
             args.extend(['--patchset', str(patchset)])
 
+        branch = self.GetBranch()
+        if branch:
+            args.extend(['--name', branch])
+
         return args
 
     def RunHook(self,
@@ -2648,7 +2653,7 @@ class Changelist(object):
 
         data = self._GetChangeDetail(['CURRENT_REVISION'])
         patchset = data['revisions'][data['current_revision']]['_number']
-        if update:
+        if update and self.GetBranch():
             self.SetPatchset(patchset)
         return patchset
 
@@ -2693,7 +2698,8 @@ class Changelist(object):
             if revision_info.get('kind', '') not in \
                 ('NO_CHANGE', 'NO_CODE_CHANGE', 'TRIVIAL_REBASE'):
                 break
-        self.SetPatchset(patchset)
+        if self.GetBranch():
+            self.SetPatchset(patchset)
         return patchset
 
     def AddComment(self, message, publish=None):
@@ -2752,8 +2758,8 @@ class Changelist(object):
                        (url_prefix, comment.patch_set,
                         comment.path, 'b' if comment.side == 'PARENT' else '',
                         str(line) if line else ''))
-                comments[key][comment.path][patchset][line] = (unresolved, url,
-                                                               comment.message)
+                comments[key][comment.path][patchset].setdefault(
+                    line, []).append((unresolved, url, comment.message))
 
         summaries = []
         for msg in messages:
@@ -2790,28 +2796,29 @@ class Changelist(object):
             if readable:
                 message += '\n%s' % path
             for patchset, lines in sorted(patchsets.items()):
-                for line, (unresolved, url, content) in sorted(lines.items()):
-                    resolved_str = 'unresolved' if unresolved else 'resolved'
-                    if line:
-                        line_str = 'Line %d' % line
-                        path_str = '%s:%d:' % (path, line)
-                    else:
-                        line_str = 'File comment'
-                        path_str = '%s:0:' % path
-                    if readable:
-                        message += '\n  %s, %s: %s (%s)' % (patchset, line_str,
-                                                            url, resolved_str)
-                        message += '\n  %s\n' % content
-                    else:
-                        message += '\n%s (%s)' % (path_str, resolved_str)
-                        message += '\n%s\n' % content
-                    message_json['comments'].append({
-                        'path': path,
-                        'line': line,
-                        'patchset': patchset,
-                        'unresolved': unresolved,
-                        'content': content,
-                    })
+                for line, comment_list in sorted(lines.items()):
+                    for unresolved, url, content in comment_list:
+                        resolved_str = 'unresolved' if unresolved else 'resolved'
+                        if line:
+                            line_str = 'Line %d' % line
+                            path_str = '%s:%d:' % (path, line)
+                        else:
+                            line_str = 'File comment'
+                            path_str = '%s:0:' % path
+                        if readable:
+                            message += '\n  %s, %s: %s (%s)' % (
+                                patchset, line_str, url, resolved_str)
+                            message += '\n  %s\n' % content
+                        else:
+                            message += '\n%s (%s)' % (path_str, resolved_str)
+                            message += '\n%s\n' % content
+                        message_json['comments'].append({
+                            'path': path,
+                            'line': line,
+                            'patchset': patchset,
+                            'unresolved': unresolved,
+                            'content': content,
+                        })
 
         return _CommentSummary(
             date=date,
@@ -6733,9 +6740,14 @@ def CMDset_close(parser, args):
     return 0
 
 
+@subcommand.usage('[--] [files ...]')
 @metrics.collector.collect_metrics('git cl diff')
-def CMDdiff(parser, args):
-    """Shows differences between local tree and last upload."""
+def CMDdiff(parser, raw_args):
+    """Shows differences between local tree and last upload.
+
+    positional arguments:
+      files           Files to diff. If omitted, diff all files.
+    """
     if gclient_utils.IsEnvCog():
         print(
             'diff command is not supported. Please navigate to source '
@@ -6747,9 +6759,7 @@ def CMDdiff(parser, args):
                       action='store_true',
                       dest='stat',
                       help='Generate a diffstat')
-    options, args = parser.parse_args(args)
-    if args:
-        parser.error('Unrecognized args: %s' % ' '.join(args))
+    options, args = parser.parse_args(raw_args)
 
     cl = Changelist()
     issue = cl.GetIssue()
@@ -6771,6 +6781,19 @@ def CMDdiff(parser, args):
     if options.stat:
         cmd.append('--stat')
     cmd.append(base)
+    # `git diff` behaves differently depending on whether the file list starts
+    # with '--' or not (using '--' won't check for file existence and so is
+    # useful to diff deleted files). The code below ensures `git cl diff`
+    # support both cases.
+    # OptionParser.parse() strips '--' so check raw_args and not args.
+    if '--' in raw_args:
+        if any(not a.startswith('-') for a in raw_args[:raw_args.index('--')]):
+            parser.error(
+                'All positional arguments must come after "--" when it is used.'
+            )
+        cmd.append('--')
+    if args:
+        cmd.extend(args)
     subprocess2.check_call(cmd)
 
     return 0

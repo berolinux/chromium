@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Eigen Authors
+# SPDX-License-Identifier: MPL-2.0
+
 .test:linux:
   extends: .common:linux:cross
   stage: test
@@ -88,6 +91,33 @@ test:linux:x86-64:gcc-10:avx512dq:official:
 
 test:linux:x86-64:gcc-10:avx512dq:unsupported:
   extends: .test:linux:x86-64:gcc-10:avx512dq
+  variables:
+    EIGEN_CI_CTEST_LABEL: Unsupported
+
+# GCC-13 for AVX512-FP16 (_Float16 support).
+.test:linux:x86-64:gcc-13:default:
+  extends: .test:linux:x86-64
+  needs: [ build:linux:cross:x86-64:gcc-13:default ]
+  variables:
+    EIGEN_CI_INSTALL: g++-13
+
+.test:linux:x86-64:gcc-13:avx512fp16:
+  extends: .test:linux:x86-64:gcc-13:default
+  tags:
+    - eigen-runner
+    - linux
+    - x86-64
+    - avx512
+
+test:linux:x86-64:gcc-13:avx512fp16:official:
+  extends: .test:linux:x86-64:gcc-13:avx512fp16
+  needs: [ build:linux:cross:x86-64:gcc-13:avx512fp16:official ]
+  variables:
+    EIGEN_CI_CTEST_LABEL: Official
+
+test:linux:x86-64:gcc-13:avx512fp16:unsupported:
+  extends: .test:linux:x86-64:gcc-13:avx512fp16
+  needs: [ build:linux:cross:x86-64:gcc-13:avx512fp16:unsupported ]
   variables:
     EIGEN_CI_CTEST_LABEL: Unsupported
 
@@ -236,26 +266,67 @@ test:linux:x86-64:nvhpc-26.1:default:unsupported:
   allow_failure: true
   variables:
     EIGEN_CI_CTEST_LABEL: gpu
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_PROJECT_NAMESPACE == "libeigen"
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_PROJECT_NAMESPACE == "libeigen"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_PROJECT_NAMESPACE == "libeigen" && $CI_MERGE_REQUEST_LABELS =~ "/all-tests/"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_PROJECT_NAMESPACE == "libeigen" && $CI_MERGE_REQUEST_LABELS =~ "/gpu-tests/"
   tags:
     - saas-linux-medium-amd64-gpu-standard
 
-# GCC-10, CUDA-12.2
-test:linux:cuda-12.2:gcc-10:
-  extends: .test:linux:cuda
-  image: nvidia/cuda:12.2.0-devel-ubuntu20.04
-  needs: [ build:linux:cuda-12.2:gcc-10 ]
-  variables:
-    EIGEN_CI_CXX_COMPILER: g++-10
-    EIGEN_CI_CC_COMPILER: gcc-10
+# ---- CUDA 11.5 + oldest supported compilers ---------------------------------
 
-# Clang-12, CUDA-12.2
-test:linux:cuda-12.2:clang-12:
+# GCC-10, CUDA-11.5
+test:linux:cuda-11.5:gcc-10:
   extends: .test:linux:cuda
-  image: nvidia/cuda:12.2.0-devel-ubuntu20.04
-  needs: [ build:linux:cuda-12.2:clang-12 ]
+  image: nvidia/cuda:11.5.2-devel-ubuntu20.04
+  needs: [ build:linux:cuda-11.5:gcc-10 ]
   variables:
-    EIGEN_CI_CXX_COMPILER: clang++-12
-    EIGEN_CI_CC_COMPILER: clang-12
+    EIGEN_CI_INSTALL: gcc-10 g++-10
+    EIGEN_CI_C_COMPILER: gcc-10
+    EIGEN_CI_CXX_COMPILER: g++-10
+
+# Clang-14, CUDA-11.5
+test:linux:cuda-11.5:clang-14:
+  extends: .test:linux:cuda
+  image: nvidia/cuda:11.5.2-devel-ubuntu20.04
+  needs: [ build:linux:cuda-11.5:clang-14 ]
+  before_script:
+    # Ubuntu 20.04 lacks clang-14.  Add the LLVM apt repo before
+    # the common before_script installs EIGEN_CI_INSTALL packages.
+    - apt-get update -y > /dev/null
+    - apt-get install -y --no-install-recommends wget gnupg > /dev/null
+    - wget -qO - https://apt.llvm.org/llvm-snapshot.gpg.key
+        | gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+    - echo 'deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/focal/ llvm-toolchain-focal-14 main'
+        > /etc/apt/sources.list.d/llvm-14.list
+    - apt-get update -y > /dev/null
+    - . ci/scripts/common.linux.before_script.sh
+  variables:
+    EIGEN_CI_INSTALL: clang-14
+    EIGEN_CI_CXX_COMPILER: clang++-14
+    EIGEN_CI_C_COMPILER: clang-14
+
+# ---- New: latest CUDA -------------------------------------------------------
+
+# GCC-13, CUDA-12.6
+test:linux:cuda-12.6:gcc-13:
+  extends: .test:linux:cuda
+  image: nvidia/cuda:12.6.3-devel-ubuntu24.04
+  needs: [ build:linux:cuda-12.6:gcc-13 ]
+  variables:
+    EIGEN_CI_CXX_COMPILER: g++-13
+    EIGEN_CI_C_COMPILER: gcc-13
+
+# Clang-19, CUDA-12.6
+test:linux:cuda-12.6:clang-19:
+  extends: .test:linux:cuda
+  image: nvidia/cuda:12.6.3-devel-ubuntu24.04
+  needs: [ build:linux:cuda-12.6:clang-19 ]
+  variables:
+    EIGEN_CI_INSTALL: clang-19
+    EIGEN_CI_CXX_COMPILER: clang++-19
+    EIGEN_CI_C_COMPILER: clang-19
 
 
 ##### arm ######################################################################
@@ -453,23 +524,3 @@ test:linux:aarch64:gcc-10:default:smoketest:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   tags:
     - saas-linux-medium-arm64
-
-##### Sanitizer Smoke Tests ####################################################
-
-test:linux:x86-64:clang-14:sanitizer:smoketest:
-  extends: .test:linux:x86-64:clang-14:default
-  needs: [ build:linux:cross:x86-64:clang-14:sanitizer:smoketest ]
-  variables:
-    EIGEN_CI_INSTALL: clang-14 llvm-14 libclang-rt-14-dev
-    EIGEN_CI_CTEST_LABEL: smoketest
-    EIGEN_CI_CTEST_PARALLEL: "2"
-    EIGEN_CI_CTEST_ARGS: --timeout 120
-    ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:abort_on_error=1:allocator_may_return_null=1:print_stacktrace=1:detect_stack_use_after_return=0"
-    ASAN_SYMBOLIZER_PATH: "/usr/lib/llvm-14/bin/llvm-symbolizer"
-    UBSAN_OPTIONS: "halt_on_error=0:print_stacktrace=1"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-  tags:
-    - saas-linux-medium-amd64
-  allow_failure: true
-  timeout: 30m

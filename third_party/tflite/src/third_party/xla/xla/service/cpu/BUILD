@@ -183,6 +183,7 @@ cc_library(
         "//xla/hlo/transforms:operand_upcaster",
         "//xla/hlo/transforms:shape_canonicalizer",
         "//xla/hlo/transforms:while_loop_trip_count_annotator",
+        "//xla/hlo/transforms/collectives:async_collective_replacer",
         "//xla/hlo/transforms/collectives:collective_permute_cse",
         "//xla/hlo/transforms/expanders:bitcast_dtypes_expander",
         "//xla/hlo/transforms/expanders:cholesky_expander",
@@ -386,6 +387,7 @@ cc_library(
         "//xla/service:hlo_proto_cc",
         "//xla/stream_executor:platform",
         "//xla/stream_executor/host:host_platform_id",
+        "//xla/tsl/lib/strings:proto_serialization",
         "//xla/tsl/platform:statusor",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
@@ -437,6 +439,7 @@ xla_test(
     backends = [
         "cpu",
     ],
+    test_cpu_fast_compile = True,
     deps = [
         "//xla/hlo/testlib:verified_hlo_module",
         "//xla/tests:hlo_pjrt_test_base",

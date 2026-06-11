@@ -14,12 +14,12 @@
 
 load("@org_tensorflow//tensorflow:tensorflow.default.bzl", "pybind_extension")
 
-# copybara:uncomment load("@org_tensorflow//tensorflow:strict.default.bzl", "py_strict_test")
+# copybara:uncomment load("//litert/python:strict.bzl", "py_strict_test")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@xla//third_party/rules_python/python:py_library.bzl", "py_library")
 
 WINDOWS_PYBIND_UNDEFS = select({
-    "@platforms//os:windows": [
+    "//litert:windows": [
         "/UPROTOBUF_USE_DLLS",
         "/UABSL_CONSUME_DLL",
     ],
@@ -44,10 +44,12 @@ cc_library(
         "//litert/python/litert_wrapper/common:litert_wrapper_utils",
         "//tflite:framework",
         "//tflite/core:framework",
+        "//tflite/types:half",
+        "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/types:span",
         "@xla//third_party/python_runtime:headers",  # buildcleaner: keep
     ] + select({
-        "@platforms//os:windows": [
+        "//litert:windows": [
             "//litert/c:litert_runtime_c_api_import",
         ],
         "//conditions:default": [],
@@ -64,8 +66,8 @@ pybind_extension(
     copts = WINDOWS_PYBIND_UNDEFS,
     link_in_framework = True,
     linkopts = select({
-        "@platforms//os:ios": ["-framework Metal"],
-        "@platforms//os:macos": ["-framework Metal"],
+        "//litert:ios": ["-framework Metal"],
+        "//litert:macos": ["-framework Metal"],
         "//conditions:default": [],
     }),
     pytype_srcs = [
@@ -76,8 +78,6 @@ pybind_extension(
         ":tensor_buffer_wrapper_lib",
         "//litert/cc:litert_api_with_dynamic_runtime",
         "//tflite:framework",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/strings:string_view",
         "@pybind11",
         "@xla//third_party/python_runtime:headers",
     ],
@@ -90,7 +90,7 @@ py_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        "//litert/python/litert_wrapper/tensor_buffer_wrapper:_pywrap_litert_tensor_buffer_wrapper",
+        ":_pywrap_litert_tensor_buffer_wrapper",
         "@org_tensorflow//third_party/py/numpy:headers",
     ],
 )

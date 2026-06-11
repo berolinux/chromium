@@ -183,6 +183,7 @@ if (is_android) {
       ":generated_rtcerror_jni_java",
       "../../rtc_base:base_java",
       "//third_party/androidx:androidx_annotation_annotation_java",
+      "//third_party/jni_zero:jni_zero_java",
     ]
   }
 
@@ -1823,6 +1824,7 @@ if (is_android) {
       "../../test:create_test_environment",
       "../../test:create_test_field_trials",
       "../../test:fileutils",
+      "../../test:run_loop",
       "../../test:test_support",
       "../../testing/gtest",
       "//third_party/abseil-cpp/absl/memory",

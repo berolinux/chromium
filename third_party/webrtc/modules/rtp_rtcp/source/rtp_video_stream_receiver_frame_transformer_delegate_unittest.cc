@@ -43,6 +43,7 @@
 #include "system_wrappers/include/ntp_time.h"
 #include "test/gmock.h"
 #include "test/gtest.h"
+#include "test/run_loop.h"
 
 namespace webrtc {
 namespace {
@@ -63,10 +64,11 @@ std::unique_ptr<RtpFrameObject> CreateRtpFrameObject(
                             /*receive_time=*/Timestamp::Seconds(123456));
   return std::make_unique<RtpFrameObject>(
       kFirstSeqNum, kLastSeqNum, /*markerBit=*/true,
-      /*times_nacked=*/3, /*first_packet_received_time=*/4,
-      /*last_packet_received_time=*/5, /*rtp_timestamp=*/6, /*ntp_time_ms=*/7,
-      VideoSendTiming(), /*payload_type=*/8, video_header.codec,
-      kVideoRotation_0, VideoContentType::UNSPECIFIED, video_header,
+      /*times_nacked=*/3, /*first_packet_received_time=*/Timestamp::Millis(4),
+      /*last_packet_received_time=*/Timestamp::Millis(5), /*rtp_timestamp=*/6,
+      /*ntp_time_ms=*/7, VideoSendTiming(), /*payload_type=*/8,
+      video_header.codec, kVideoRotation_0, VideoContentType::UNSPECIFIED,
+      video_header,
       /*color_space=*/std::nullopt, /*frame_instrumentation_data=*/std::nullopt,
       RtpPacketInfos({packet_info}), EncodedImageBuffer::Create(0));
 }
@@ -129,7 +131,7 @@ TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest, TransformFrame) {
 
 TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
      ManageFrameOnTransformedFrame) {
-  AutoThread main_thread_;
+  test::RunLoop main_thread_;
   TestRtpVideoFrameReceiver receiver;
   auto mock_frame_transformer(
       make_ref_counted<NiceMock<MockFrameTransformer>>());
@@ -258,7 +260,7 @@ TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
 
 TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
      TransformableFrameMetadataHasCorrectValueAfterSetMetadata) {
-  AutoThread main_thread;
+  test::RunLoop main_thread;
   TestRtpVideoFrameReceiver receiver;
   auto mock_frame_transformer =
       make_ref_counted<NiceMock<MockFrameTransformer>>();
@@ -321,7 +323,7 @@ TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
 
 TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
      SenderFramesAreConvertedToReceiverFrames) {
-  AutoThread main_thread_;
+  test::RunLoop main_thread_;
   TestRtpVideoFrameReceiver receiver;
   auto mock_frame_transformer =
       make_ref_counted<NiceMock<MockFrameTransformer>>();
@@ -353,7 +355,7 @@ TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
   EXPECT_CALL(receiver, ManageFrame)
       .WillOnce([&](std::unique_ptr<RtpFrameObject> frame) {
         EXPECT_EQ(frame->codec_type(), metadata.GetCodec());
-        EXPECT_EQ(frame->ReceivedTime(), 12345);
+        EXPECT_EQ(frame->ReceivedTimestamp(), Timestamp::Micros(12345000));
       });
   callback->OnTransformedFrame(std::move(mock_sender_frame));
   ThreadManager::ProcessAllMessageQueuesForTesting();
@@ -361,7 +363,7 @@ TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
 
 TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
      ManageFrameFromDifferentReceiver) {
-  AutoThread main_thread_;
+  test::RunLoop main_thread_;
   std::vector<uint32_t> csrcs = {234, 345, 456};
   const int frame_id = 11;
 
@@ -413,7 +415,7 @@ TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
 
 TEST(RtpVideoStreamReceiverFrameTransformerDelegateTest,
      ShortCircuitingSkipsTransform) {
-  AutoThread main_thread_;
+  test::RunLoop main_thread_;
   TestRtpVideoFrameReceiver receiver;
   auto mock_frame_transformer =
       make_ref_counted<NiceMock<MockFrameTransformer>>();

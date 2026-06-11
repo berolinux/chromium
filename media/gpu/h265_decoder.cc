@@ -620,7 +620,7 @@ bool H265Decoder::ProcessPPS(int pps_id, bool* need_new_buffers) {
     new_color_space = container_color_space_;
   }
 
-  if (new_color_space.matrix == VideoColorSpace::MatrixID::RGB &&
+  if (new_color_space.matrix() == VideoColorSpace::MatrixID::RGB &&
       new_chroma_sampling != VideoChromaSampling::k444) {
     // Some H.265 videos contain a VUI that specifies a color matrix of GBR,
     // when they are actually ordinary YUV. Default to BT.709 if the format is
@@ -1179,6 +1179,15 @@ bool H265Decoder::PerformDpbOperations(const H265SPS* sps) {
   if (dpb_.IsFull()) {
     DVLOG(1) << "Could not free up space in DPB for current picture";
     return false;
+  }
+
+  // Non-decodable RASL frames are not stored in the DPB because the picture
+  // is not actually decoded so it doesn't make sense to store it.
+  if (curr_pic_->no_rasl_output_flag_ &&
+      (curr_pic_->nal_unit_type_ == H265NALU::RASL_N ||
+       curr_pic_->nal_unit_type_ == H265NALU::RASL_R)) {
+    DVLOG(1) << "Skipping storing non-decodable RASL frame in DPB";
+    return true;
   }
 
   // Put the current pic in the DPB.

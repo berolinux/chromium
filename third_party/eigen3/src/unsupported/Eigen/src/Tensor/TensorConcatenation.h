@@ -6,6 +6,7 @@
 // This Source Code Form is subject to the terms of the Mozilla
 // Public License v. 2.0. If a copy of the MPL was not distributed
 // with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
 
 #ifndef EIGEN_CXX11_TENSOR_TENSOR_CONCATENATION_H
 #define EIGEN_CXX11_TENSOR_TENSOR_CONCATENATION_H
@@ -181,7 +182,11 @@ struct TensorEvaluator<const TensorConcatenationOp<Axis, LeftArgType, RightArgTy
     m_rightImpl.cleanup();
   }
 
-  // TODO(phli): Attempt to speed this up. The integer divisions and modulo are slow.
+  // The per-dim integer div/mod in this loop are the obvious "slow" candidates,
+  // but the same TensorIntDivisor substitution was measured net-negative on
+  // Intel Raptor Lake when prototyped for TensorBroadcasting (see the comment
+  // on TensorBroadcasting::indexColMajor). Modern x86 hardware div (~20
+  // cycles) amortizes well and the mul+shifts don't win back the added state.
   EIGEN_DEVICE_FUNC EIGEN_STRONG_INLINE CoeffReturnType coeff(Index index) const {
     // Collect dimension-wise indices (subs).
     array<Index, NumDims> subs;
@@ -237,13 +242,101 @@ struct TensorEvaluator<const TensorConcatenationOp<Axis, LeftArgType, RightArgTy
     }
   }
 
-  // TODO(phli): Add a real vectorization.
+  // When the packet sits entirely on one side of the concat boundary, delegate
+  // to that operand's packet<>() rather than assembling PacketSize coeff()
+  // calls. The packet stays on one side iff only the innermost dim varies
+  // across the packet -- i.e. all other subs match between the first and last
+  // index. When that holds, subs[m_axis] is either constant (m_axis is not
+  // innermost) or monotonic non-decreasing (m_axis is innermost), so checking
+  // just the endpoints decides the side. Otherwise subs[m_axis] can wrap back
+  // through the boundary mid-packet (as when the inner dim has fewer than
+  // PacketSize elements and the packet spills past the concat axis), so fall
+  // back to scalars.
   template <int LoadMode>
   EIGEN_DEVICE_FUNC EIGEN_STRONG_INLINE PacketReturnType packet(Index index) const {
     const int packetSize = PacketType<CoeffReturnType, Device>::size;
     EIGEN_STATIC_ASSERT((packetSize > 1), YOU_MADE_A_PROGRAMMING_MISTAKE)
     eigen_assert(index + packetSize - 1 < dimensions().TotalSize());
 
+    array<Index, NumDims> subs;
+    array<Index, NumDims> subs_end;
+    Index remaining = index;
+    Index remaining_end = index + packetSize - 1;
+    if (static_cast<int>(Layout) == static_cast<int>(ColMajor)) {
+      for (int i = NumDims - 1; i > 0; --i) {
+        subs[i] = remaining / m_outputStrides[i];
+        remaining -= subs[i] * m_outputStrides[i];
+        subs_end[i] = remaining_end / m_outputStrides[i];
+        remaining_end -= subs_end[i] * m_outputStrides[i];
+      }
+      subs[0] = remaining;
+      subs_end[0] = remaining_end;
+    } else {
+      for (int i = 0; i < NumDims - 1; ++i) {
+        subs[i] = remaining / m_outputStrides[i];
+        remaining -= subs[i] * m_outputStrides[i];
+        subs_end[i] = remaining_end / m_outputStrides[i];
+        remaining_end -= subs_end[i] * m_outputStrides[i];
+      }
+      subs[NumDims - 1] = remaining;
+      subs_end[NumDims - 1] = remaining_end;
+    }
+
+    const Dimensions& left_dims = m_leftImpl.dimensions();
+    const Index left_axis_size = left_dims[m_axis];
+
+    const int innermost = (static_cast<int>(Layout) == static_cast<int>(ColMajor)) ? 0 : NumDims - 1;
+    bool packet_in_single_inner_row = true;
+    EIGEN_UNROLL_LOOP
+    for (int i = 0; i < NumDims; ++i) {
+      if (i != innermost && subs[i] != subs_end[i]) {
+        packet_in_single_inner_row = false;
+      }
+    }
+
+    const bool on_left =
+        packet_in_single_inner_row && subs[m_axis] < left_axis_size && subs_end[m_axis] < left_axis_size;
+    const bool on_right =
+        packet_in_single_inner_row && subs[m_axis] >= left_axis_size && subs_end[m_axis] >= left_axis_size;
+
+    if (on_left) {
+      Index left_index;
+      if (static_cast<int>(Layout) == static_cast<int>(ColMajor)) {
+        left_index = subs[0];
+        EIGEN_UNROLL_LOOP
+        for (int i = 1; i < NumDims; ++i) {
+          left_index += subs[i] * m_leftStrides[i];
+        }
+      } else {
+        left_index = subs[NumDims - 1];
+        EIGEN_UNROLL_LOOP
+        for (int i = NumDims - 2; i >= 0; --i) {
+          left_index += subs[i] * m_leftStrides[i];
+        }
+      }
+      return m_leftImpl.template packet<LoadMode>(left_index);
+    }
+    if (on_right) {
+      subs[m_axis] -= left_axis_size;
+      Index right_index;
+      if (static_cast<int>(Layout) == static_cast<int>(ColMajor)) {
+        right_index = subs[0];
+        EIGEN_UNROLL_LOOP
+        for (int i = 1; i < NumDims; ++i) {
+          right_index += subs[i] * m_rightStrides[i];
+        }
+      } else {
+        right_index = subs[NumDims - 1];
+        EIGEN_UNROLL_LOOP
+        for (int i = NumDims - 2; i >= 0; --i) {
+          right_index += subs[i] * m_rightStrides[i];
+        }
+      }
+      return m_rightImpl.template packet<LoadMode>(right_index);
+    }
+
+    // The packet straddles the boundary or spans multiple inner rows: fall
+    // back to assembling scalars.
     EIGEN_ALIGN_MAX CoeffReturnType values[packetSize];
     EIGEN_UNROLL_LOOP
     for (int i = 0; i < packetSize; ++i) {

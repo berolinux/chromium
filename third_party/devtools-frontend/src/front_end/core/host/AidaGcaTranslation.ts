@@ -27,6 +27,10 @@ export function aidaDoConversationRequestToGcaRequest(request: AIDA.DoConversati
   try {
     const contents: GCA.Content[] = [];
 
+    if (request.facts) {
+      contents.push(convertAidaFactsToGcaContent(request.facts));
+    }
+
     if (request.historical_contexts) {
       contents.push(...(request.historical_contexts).map(convertAidaContentToGcaContent));
     }
@@ -176,6 +180,7 @@ export function aidaCompletionRequestToGcaRequest(request: AIDA.CompletionReques
         (request.additional_files ?? []).map(f => ({
                                                fileUri: f.path,
                                                inclusionReason: [AidaReasonToGcaInclusionReason[f.included_reason]],
+                                               segments: [{content: f.content, isSelected: false}],
                                              }));
 
     const inEditorFile: GCA.SourceFile = inFileEditRequestToSourceFile(request);
@@ -354,6 +359,15 @@ function gcaCandidateToAidaGenerationSample(candidate: GCA.Candidate): AIDA.Gene
   return generationSample;
 }
 
+function convertAidaFactsToGcaContent(facts: AIDA.RequestFact[]): GCA.Content {
+  return {
+    role: 'user',
+    parts: facts.map(fact => {
+      return {text: `[source: ${fact.metadata.source}] ${fact.text}`};
+    }),
+  };
+}
+
 function convertAidaContentToGcaContent(content: AIDA.Content): GCA.Content {
   // TODO(liviurau): decide how to map AIDA.Role.SYSTEM
   // currently it will default to 'user'
@@ -441,6 +455,7 @@ export function gcaChunkResponseToAidaChunkResponse(response: GCA.GenerateConten
     const parts = candidate?.content?.parts || [];
     const metadata: AIDA.ResponseMetadata = {
       rpcGlobalId: response.responseId,
+      inferenceOptionMetadata: {modelId: response.modelVersion}
     };
 
     if (candidate?.citationMetadata?.citations) {

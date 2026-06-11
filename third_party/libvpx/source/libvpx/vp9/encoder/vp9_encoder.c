@@ -1393,9 +1393,16 @@ static void alloc_compressor_data(VP9_COMP *cpi) {
   vpx_free(cpi->tile_tok[0][0]);
 
   {
-    unsigned int tokens = get_token_alloc(cm->mb_rows, cm->mb_cols);
+    int64_t tokens = get_token_alloc(cm->mb_rows, cm->mb_cols);
+#if INT64_MAX > SIZE_MAX
+    if ((uint64_t)tokens > SIZE_MAX) {
+      vpx_internal_error(
+          &cm->error, VPX_CODEC_MEM_ERROR,
+          "Size of cpi->tile_tok[0][0] can't be represented in size_t");
+    }
+#endif
     CHECK_MEM_ERROR(&cm->error, cpi->tile_tok[0][0],
-                    vpx_calloc(tokens, sizeof(*cpi->tile_tok[0][0])));
+                    vpx_calloc((size_t)tokens, sizeof(*cpi->tile_tok[0][0])));
   }
 
   sb_rows = mi_cols_aligned_to_sb(cm->mi_rows) >> MI_BLOCK_SIZE_LOG2;
@@ -1510,10 +1517,8 @@ static void init_config(struct VP9_COMP *cpi, const VP9EncoderConfig *oxcf) {
   // Temporal scalability.
   cpi->svc.number_temporal_layers = oxcf->ts_number_layers;
 
-  if ((cpi->svc.number_temporal_layers > 1) ||
-      ((cpi->svc.number_temporal_layers > 1 ||
-        cpi->svc.number_spatial_layers > 1) &&
-       cpi->oxcf.pass != 1)) {
+  if (cpi->svc.number_temporal_layers > 1 ||
+      cpi->svc.number_spatial_layers > 1) {
     vp9_init_layer_context(cpi);
   }
 
@@ -2177,15 +2182,23 @@ void vp9_change_config(struct VP9_COMP *cpi, const VP9EncoderConfig *oxcf) {
     update_frame_size(cpi);
 
   if (last_w != cpi->oxcf.width || last_h != cpi->oxcf.height) {
+    int svc_alloc_mi_area = cm->mi_rows * cm->mi_cols;
+    if (cpi->svc.number_spatial_layers > 1 && cpi->initial_width &&
+        cpi->initial_height) {
+      int init_mi_rows, init_mi_cols, init_mi_stride;
+      vp9_set_mi_size(&init_mi_rows, &init_mi_cols, &init_mi_stride,
+                      cpi->initial_width, cpi->initial_height);
+      svc_alloc_mi_area =
+          VPXMAX(svc_alloc_mi_area, init_mi_rows * init_mi_cols);
+    }
     vpx_free(cpi->consec_zero_mv);
     CHECK_MEM_ERROR(
         &cm->error, cpi->consec_zero_mv,
-        vpx_calloc(cm->mi_rows * cm->mi_cols, sizeof(*cpi->consec_zero_mv)));
+        vpx_calloc(svc_alloc_mi_area, sizeof(*cpi->consec_zero_mv)));
 
     vpx_free(cpi->skin_map);
-    CHECK_MEM_ERROR(
-        &cm->error, cpi->skin_map,
-        vpx_calloc(cm->mi_rows * cm->mi_cols, sizeof(*cpi->skin_map)));
+    CHECK_MEM_ERROR(&cm->error, cpi->skin_map,
+                    vpx_calloc(svc_alloc_mi_area, sizeof(*cpi->skin_map)));
 
     if (cpi->svc.number_spatial_layers > 1) {
 #if CONFIG_VP9_TEMPORAL_DENOISING
@@ -2205,18 +2218,17 @@ void vp9_change_config(struct VP9_COMP *cpi, const VP9EncoderConfig *oxcf) {
           lc->actual_num_seg2_blocks = 0;
           lc->counter_encode_maxq_scene_change = 0;
           vpx_free(lc->map);
-          CHECK_MEM_ERROR(
-              &cm->error, lc->map,
-              vpx_calloc(cm->mi_rows * cm->mi_cols, sizeof(*lc->map)));
+          CHECK_MEM_ERROR(&cm->error, lc->map,
+                          vpx_calloc(svc_alloc_mi_area, sizeof(*lc->map)));
           vpx_free(lc->last_coded_q_map);
-          CHECK_MEM_ERROR(&cm->error, lc->last_coded_q_map,
-                          vpx_malloc(cm->mi_rows * cm->mi_cols *
-                                     sizeof(*lc->last_coded_q_map)));
-          memset(lc->last_coded_q_map, MAXQ, cm->mi_rows * cm->mi_cols);
+          CHECK_MEM_ERROR(
+              &cm->error, lc->last_coded_q_map,
+              vpx_malloc(svc_alloc_mi_area * sizeof(*lc->last_coded_q_map)));
+          memset(lc->last_coded_q_map, MAXQ, svc_alloc_mi_area);
           vpx_free(lc->consec_zero_mv);
-          CHECK_MEM_ERROR(&cm->error, lc->consec_zero_mv,
-                          vpx_calloc(cm->mi_rows * cm->mi_cols,
-                                     sizeof(*lc->consec_zero_mv)));
+          CHECK_MEM_ERROR(
+              &cm->error, lc->consec_zero_mv,
+              vpx_calloc(svc_alloc_mi_area, sizeof(*lc->consec_zero_mv)));
         }
         cpi->refresh_golden_frame = 1;
         cpi->refresh_alt_ref_frame = 1;
@@ -4164,14 +4176,16 @@ static int encode_without_recode_loop(VP9_COMP *cpi, size_t *size,
     if (vp9_rc_drop_frame(cpi)) return 0;
   }
 
-  // For 1 pass SVC, only ZEROMV is allowed for spatial reference frame
-  // when svc->force_zero_mode_spatial_ref = 1. Under those conditions we can
-  // avoid this frame-level upsampling (for non intra_only frames).
+  // For 1 pass SVC wth use_nonrd_pick_mode, only ZEROMV is allowed for
+  // spatial reference frame when svc->force_zero_mode_spatial_ref = 1.
+  // Under those conditions we can avoid this frame-level upsampling
+  // (for non intra_only frames).
   // For SVC single_layer mode, dynamic resize is allowed and we need to
   // scale references for this case.
   if (frame_is_intra_only(cm) == 0 &&
       ((svc->single_layer_svc && cpi->oxcf.resize_mode == RESIZE_DYNAMIC) ||
-       !(is_one_pass_svc(cpi) && svc->force_zero_mode_spatial_ref))) {
+       !(is_one_pass_svc(cpi) && svc->force_zero_mode_spatial_ref &&
+         cpi->sf.use_nonrd_pick_mode))) {
     vp9_scale_references(cpi);
   }
 
@@ -6309,10 +6323,18 @@ int vp9_get_compressed_data(VP9_COMP *cpi, unsigned int *frame_flags,
   // adjust frame rates based on timestamps given
   if (cm->show_frame) {
     if (cpi->use_svc && cpi->svc.use_set_ref_frame_config &&
-        cpi->svc.duration[cpi->svc.spatial_layer_id] > 0)
-      vp9_svc_adjust_frame_rate(cpi);
-    else
+        cpi->svc.duration[cpi->svc.spatial_layer_id] > 0) {
+      if (cpi->svc.timebase_fac > 0 &&
+          cpi->svc.duration[cpi->svc.spatial_layer_id] >
+              INT64_MAX / cpi->svc.timebase_fac) {
+        vpx_internal_error(&cpi->common.error, VPX_CODEC_INVALID_PARAM,
+                           "svc duration would overflow timebase conversion");
+      } else {
+        vp9_svc_adjust_frame_rate(cpi);
+      }
+    } else {
       adjust_frame_rate(cpi, source);
+    }
   }
 
   if (is_one_pass_svc(cpi)) {

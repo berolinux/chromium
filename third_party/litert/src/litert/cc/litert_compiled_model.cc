@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -32,6 +34,7 @@
 #include "litert/c/litert_layout.h"
 #include "litert/c/litert_model_types.h"
 #include "litert/c/litert_tensor_buffer_types.h"
+#include "litert/cc/internal/litert_handle.h"
 #include "litert/cc/litert_common.h"
 #include "litert/cc/litert_environment.h"
 #include "litert/cc/litert_expected.h"
@@ -70,6 +73,10 @@ Expected<TensorBufferRequirements> ToTensorBufferRequirements(
   LITERT_RETURN_IF_ERROR(env.runtime->GetTensorBufferRequirementsBufferSize(
       litert_requirements, &buffer_size));
 
+  size_t alignment;
+  LITERT_RETURN_IF_ERROR(env.runtime->GetTensorBufferRequirementsAlignment(
+      litert_requirements, &alignment));
+
   int num_strides;
   const uint32_t* strides_ptr;
   LITERT_RETURN_IF_ERROR(env.runtime->GetTensorBufferRequirementsStrides(
@@ -79,10 +86,11 @@ Expected<TensorBufferRequirements> ToTensorBufferRequirements(
     strides.assign(strides_ptr, strides_ptr + num_strides);
   }
 
-  size_t alignment;
-  LITERT_RETURN_IF_ERROR(env.runtime->GetTensorBufferRequirementsAlignment(
-      litert_requirements, &alignment));
-
+  if (num_strides == 0 || strides[0] == 0) {
+    // Strides are not specified.
+    return TensorBufferRequirements::CreateWithAlignment(
+        absl::MakeConstSpan(supported_types), buffer_size, alignment);
+  }
   return TensorBufferRequirements::CreateWithAlignment(
       absl::MakeConstSpan(supported_types), buffer_size, alignment,
       absl::MakeConstSpan(strides));
@@ -123,6 +131,38 @@ FetchTensorType(const internal::EnvironmentHolder& env, LiteRtTensor tensor,
         env.runtime->GetUnrankedTensorType(tensor, &unranked_tensor_type));
     return unranked_tensor_type;
   }
+}
+
+LiteRtQuantizationTypeId FetchTensorQuantizationTypeId(
+    const internal::EnvironmentHolder& env, LiteRtTensor tensor) {
+  LiteRtQuantizationTypeId quantization_type_id;
+  LITERT_ABORT_IF_ERROR(
+      env.runtime->GetQuantizationTypeId(tensor, &quantization_type_id));
+  return quantization_type_id;
+}
+
+LiteRtQuantizationPerTensor FetchTensorQuantizationPerTensor(
+    const internal::EnvironmentHolder& env, LiteRtTensor tensor) {
+  if (FetchTensorQuantizationTypeId(env, tensor) !=
+      kLiteRtQuantizationPerTensor) {
+    return {};
+  }
+  LiteRtQuantizationPerTensor per_tensor_quantization;
+  LITERT_ABORT_IF_ERROR(
+      env.runtime->GetPerTensorQuantization(tensor, &per_tensor_quantization));
+  return per_tensor_quantization;
+}
+
+LiteRtQuantizationPerChannel FetchTensorQuantizationPerChannel(
+    const internal::EnvironmentHolder& env, LiteRtTensor tensor) {
+  if (FetchTensorQuantizationTypeId(env, tensor) !=
+      kLiteRtQuantizationPerChannel) {
+    return {};
+  }
+  LiteRtQuantizationPerChannel per_channel_quantization;
+  LITERT_ABORT_IF_ERROR(env.runtime->GetPerChannelQuantization(
+      tensor, &per_channel_quantization));
+  return per_channel_quantization;
 }
 
 absl::string_view FetchSignatureKey(const internal::EnvironmentHolder& env,
@@ -178,7 +218,10 @@ std::vector<std::unique_ptr<SimpleTensor>> FetchSignatureInputTensors(
     input_tensors.push_back(std::make_unique<SimpleTensor>(
         FetchTensorIndex(env, tensor), FetchTensorName(env, tensor),
         FetchTensorTypeId(env, tensor),
-        FetchTensorType(env, tensor, FetchTensorTypeId(env, tensor))));
+        FetchTensorType(env, tensor, FetchTensorTypeId(env, tensor)),
+        FetchTensorQuantizationTypeId(env, tensor),
+        FetchTensorQuantizationPerTensor(env, tensor),
+        FetchTensorQuantizationPerChannel(env, tensor)));
   }
   return input_tensors;
 }
@@ -197,7 +240,10 @@ std::vector<std::unique_ptr<SimpleTensor>> FetchSignatureOutputTensors(
     output_tensors.push_back(std::make_unique<SimpleTensor>(
         FetchTensorIndex(env, tensor), FetchTensorName(env, tensor),
         FetchTensorTypeId(env, tensor),
-        FetchTensorType(env, tensor, FetchTensorTypeId(env, tensor))));
+        FetchTensorType(env, tensor, FetchTensorTypeId(env, tensor)),
+        FetchTensorQuantizationTypeId(env, tensor),
+        FetchTensorQuantizationPerTensor(env, tensor),
+        FetchTensorQuantizationPerChannel(env, tensor)));
   }
   return output_tensors;
 }
@@ -306,20 +352,8 @@ Expected<size_t> CompiledModel::FindOutputIndex(
 Expected<TensorBuffer> CompiledModel::CreateBufferImpl(
     const Environment& env, const TensorBufferRequirements& buffer_requirements,
     const RankedTensorType& tensor_type) {
-  LITERT_ASSIGN_OR_RETURN(const std::vector<TensorBufferType>& supported_types,
-                          buffer_requirements.SupportedTypes());
-  if (supported_types.empty()) {
-    return Unexpected(Status::kErrorRuntimeFailure,
-                      "Input doesn't support any tensor buffer types");
-  }
-  // For simplicity we just pick the first supported tensor buffer type.
-  TensorBufferType tensor_buffer_type = supported_types[0];
-  LITERT_ASSIGN_OR_RETURN(size_t buffer_size, buffer_requirements.BufferSize());
-
-  LITERT_ASSIGN_OR_RETURN(TensorBuffer buffer, TensorBuffer::CreateManaged(
-                                                   env, tensor_buffer_type,
-                                                   tensor_type, buffer_size));
-  return buffer;
+  return TensorBuffer::CreateManagedFromRequirements(env, tensor_type,
+                                                     buffer_requirements);
 }
 
 Expected<TensorBuffer> CompiledModel::CreateInputOutputBuffer(
@@ -380,6 +414,54 @@ Expected<std::vector<TensorBuffer>> CompiledModel::CreateInputOutputBuffers(
   }
 
   return tensor_buffers;
+}
+
+Expected<void> CompiledModel::SetSchedulingInfo(
+    const LiteRtSchedulingInfo& scheduling_info) const {
+  auto status =
+      env_.runtime->CompiledModelSetSchedulingInfo(Get(), &scheduling_info);
+  if (status != kLiteRtStatusOk) {
+    return Unexpected(ToStatus(status), "Failed to set scheduling info");
+  }
+  return {};
+}
+
+Expected<void> CompiledModel::ClearSchedulingInfo() const {
+  auto status = env_.runtime->CompiledModelSetSchedulingInfo(Get(), nullptr);
+  if (status != kLiteRtStatusOk) {
+    return Unexpected(ToStatus(status), "Failed to clear scheduling info");
+  }
+  return {};
+}
+
+Expected<void> CompiledModel::SetDispatchAnnotation(size_t signature_index,
+                                                    absl::string_view key,
+                                                    absl::string_view value) {
+  const std::string key_string(key);
+  const std::string value_string(value);
+  LITERT_RETURN_IF_ERROR(env_.runtime->CompiledModelSetDispatchAnnotation(
+      Get(), signature_index, key_string.c_str(), value_string.c_str()));
+  return {};
+}
+
+Expected<std::optional<std::string>> CompiledModel::GetDispatchAnnotation(
+    size_t signature_index, absl::string_view key) {
+  const std::string key_string(key);
+  const char* value = nullptr;
+  LITERT_RETURN_IF_ERROR(env_.runtime->CompiledModelGetDispatchAnnotation(
+      Get(), signature_index, key_string.c_str(), &value));
+  if (value == nullptr) {
+    return std::optional<std::string>();
+  }
+  return std::optional<std::string>(std::string(value));
+}
+
+Expected<void> CompiledModel::RemoveDispatchAnnotation(size_t signature_index,
+                                                       absl::string_view key) {
+  const std::string key_string(key);
+  LITERT_RETURN_IF_ERROR(env_.runtime->CompiledModelRemoveDispatchAnnotation(
+      Get(), signature_index, key_string.c_str()));
+  return {};
 }
 
 Expected<void> CompiledModel::RunCApiHelper(LiteRtParamIndex signature_index,

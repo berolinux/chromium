@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import * as Platform from '../platform/platform.js';
+
 export enum Role {
   /** Provide this role when giving a function call response  */
   ROLE_UNSPECIFIED = 0,
@@ -384,10 +386,15 @@ export interface FactualityMetadata {
   facts: FactualityFact[];
 }
 
+export interface InferenceOptionMetadata {
+  modelId: string;
+}
+
 export interface ResponseMetadata {
   rpcGlobalId?: RpcGlobalId;
   attributionMetadata?: AttributionMetadata;
   factualityMetadata?: FactualityMetadata;
+  inferenceOptionMetadata?: InferenceOptionMetadata;
 }
 
 export interface DoConversationResponse {
@@ -461,7 +468,7 @@ export interface AidaChunkResponse {
 }
 
 export function debugLog(...log: unknown[]): void {
-  if (!Boolean(localStorage.getItem('debugAiServicesEnabled'))) {
+  if (!Boolean(Platform.HostRuntime.HOST_RUNTIME.getLocalStorage()?.getItem('debugAiServicesEnabled'))) {
     return;
   }
 

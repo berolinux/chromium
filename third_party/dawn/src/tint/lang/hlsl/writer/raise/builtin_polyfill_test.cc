@@ -48,7 +48,10 @@ using Capability = tint::core::ir::Capability;
 namespace tint::hlsl::writer::raise {
 namespace {
 
-using HlslWriter_BuiltinPolyfillTest = core::ir::transform::TransformTest;
+class HlslWriter_BuiltinPolyfillTest : public core::ir::transform::TransformTest {
+  public:
+    void SetUp() override { capabilities.Add(core::ir::Capability::kAllow16BitIntegers); }
+};
 
 TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastIdentity) {
     auto* a = b.FunctionParam<i32>("a");
@@ -74,7 +77,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastIdentity) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -103,7 +106,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Asuint) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -132,7 +135,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Asint) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -161,7 +164,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Asfloat) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -190,7 +193,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, AsfloatVec) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -219,22 +222,21 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastFromF16) {
 }
 %tint_bitcast_from_f16 = func(%src:vec2<f16>):f32 {
   $B2: {
-    %6:vec2<f32> = convert %src
-    %7:vec2<u32> = hlsl.f32tof16 %6
-    %r:vec2<u32> = let %7
-    %9:u32 = swizzle %r, x
-    %10:u32 = and %9, 65535u
-    %11:u32 = swizzle %r, y
-    %12:u32 = and %11, 65535u
-    %13:u32 = shl %12, 16u
-    %14:u32 = or %10, %13
-    %15:f32 = hlsl.asfloat %14
-    ret %15
+    %6:vec2<u16> = hlsl.asuint16 %src
+    %7:vec2<u32> = convert %6
+    %8:vec2<u32> = and %7, vec2<u32>(65535u)
+    %9:vec2<u32> = construct 0u, 16u
+    %10:vec2<u32> = shl %8, %9
+    %11:u32 = access %10, 0u
+    %12:u32 = access %10, 1u
+    %13:u32 = or %11, %12
+    %14:f32 = hlsl.asfloat %13
+    ret %14
   }
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -265,22 +267,19 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastToF16) {
   $B2: {
     %6:u32 = hlsl.asuint %src
     %v:u32 = let %6
-    %8:u32 = and %v, 65535u
-    %9:f32 = hlsl.f16tof32 %8
-    %t_low:f32 = let %9
-    %11:u32 = shr %v, 16u
-    %12:u32 = and %11, 65535u
-    %13:f32 = hlsl.f16tof32 %12
-    %t_high:f32 = let %13
-    %15:f16 = convert %t_low
-    %16:f16 = convert %t_high
-    %17:vec2<f16> = construct %15, %16
-    ret %17
+    %8:vec2<u32> = construct %v, %v
+    %9:vec2<u32> = construct 0u, 16u
+    %10:vec2<u32> = shr %8, %9
+    %11:vec2<u32> = and %10, vec2<u32>(65535u)
+    %12:vec2<u16> = convert %11
+    %v16:vec2<u16> = let %12
+    %14:vec2<f16> = hlsl.asfloat16 %v16
+    ret %14
   }
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -320,22 +319,21 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastFromVec2F16) {
 }
 %tint_bitcast_from_f16 = func(%src:vec2<f16>):i32 {
   $B2: {
-    %9:vec2<f32> = convert %src
-    %10:vec2<u32> = hlsl.f32tof16 %9
-    %r:vec2<u32> = let %10
-    %12:u32 = swizzle %r, x
-    %13:u32 = and %12, 65535u
-    %14:u32 = swizzle %r, y
-    %15:u32 = and %14, 65535u
-    %16:u32 = shl %15, 16u
-    %17:u32 = or %13, %16
-    %18:i32 = hlsl.asint %17
-    ret %18
+    %9:vec2<u16> = hlsl.asuint16 %src
+    %10:vec2<u32> = convert %9
+    %11:vec2<u32> = and %10, vec2<u32>(65535u)
+    %12:vec2<u32> = construct 0u, 16u
+    %13:vec2<u32> = shl %11, %12
+    %14:u32 = access %13, 0u
+    %15:u32 = access %13, 1u
+    %16:u32 = or %14, %15
+    %17:i32 = hlsl.asint %16
+    ret %17
   }
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -376,30 +374,19 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastToVec4F16) {
   $B2: {
     %9:vec2<u32> = hlsl.asuint %src
     %v:vec2<u32> = let %9
-    %mask:vec2<u32> = let vec2<u32>(65535u)
-    %shift:vec2<u32> = let vec2<u32>(16u)
-    %13:vec2<u32> = and %v, %mask
-    %14:vec2<f32> = hlsl.f16tof32 %13
-    %t_low:vec2<f32> = let %14
-    %16:vec2<u32> = shr %v, %shift
-    %17:vec2<u32> = and %16, %mask
-    %18:vec2<f32> = hlsl.f16tof32 %17
-    %t_high:vec2<f32> = let %18
-    %20:f32 = swizzle %t_low, x
-    %21:f32 = swizzle %t_high, x
-    %22:f16 = convert %20
-    %23:f16 = convert %21
-    %24:f32 = swizzle %t_low, y
-    %25:f16 = convert %24
-    %26:f32 = swizzle %t_high, y
-    %27:f16 = convert %26
-    %28:vec4<f16> = construct %22, %23, %25, %27
-    ret %28
+    %11:vec4<u32> = swizzle %v, xxyy
+    %12:vec4<u32> = construct 0u, 16u, 0u, 16u
+    %13:vec4<u32> = shr %11, %12
+    %14:vec4<u32> = and %13, vec4<u32>(65535u)
+    %15:vec4<u16> = convert %14
+    %v16:vec4<u16> = let %15
+    %17:vec4<f16> = hlsl.asfloat16 %v16
+    ret %17
   }
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -430,7 +417,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastF16ToU16) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -461,7 +448,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastU16ToF16) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -491,7 +478,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastVec2U16ToVec2F16) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -521,22 +508,19 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastVec2U16ToU32) {
 }
 %tint_bitcast_from_u16 = func(%src:vec2<u16>):u32 {
   $B2: {
-    %6:vec2<f16> = hlsl.asfloat16 %src
-    %7:vec2<f32> = convert %6
-    %8:vec2<u32> = hlsl.f32tof16 %7
-    %r:vec2<u32> = let %8
-    %10:u32 = swizzle %r, x
-    %11:u32 = and %10, 65535u
-    %12:u32 = swizzle %r, y
-    %13:u32 = and %12, 65535u
-    %14:u32 = shl %13, 16u
-    %15:u32 = or %11, %14
-    ret %15
+    %6:vec2<u32> = convert %src
+    %7:vec2<u32> = and %6, vec2<u32>(65535u)
+    %8:vec2<u32> = construct 0u, 16u
+    %9:vec2<u32> = shl %7, %8
+    %10:u32 = access %9, 0u
+    %11:u32 = access %9, 1u
+    %12:u32 = or %10, %11
+    ret %12
   }
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -567,23 +551,18 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, BitcastU32ToVec2U16) {
 %tint_bitcast_to_u16 = func(%src:u32):vec2<u16> {
   $B2: {
     %v:u32 = let %src
-    %7:u32 = and %v, 65535u
-    %8:f32 = hlsl.f16tof32 %7
-    %t_low:f32 = let %8
-    %10:u32 = shr %v, 16u
-    %11:u32 = and %10, 65535u
-    %12:f32 = hlsl.f16tof32 %11
-    %t_high:f32 = let %12
-    %14:f16 = convert %t_low
-    %15:f16 = convert %t_high
-    %16:vec2<f16> = construct %14, %15
-    %17:vec2<u16> = hlsl.asuint16 %16
-    ret %17
+    %7:vec2<u32> = construct %v, %v
+    %8:vec2<u32> = construct 0u, 16u
+    %9:vec2<u32> = shr %7, %8
+    %10:vec2<u32> = and %9, vec2<u32>(65535u)
+    %11:vec2<u16> = convert %10
+    %v16:vec2<u16> = let %11
+    ret %v16
   }
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -616,7 +595,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Sign) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -649,7 +628,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SignVec) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -687,7 +666,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureNumLevels) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -727,7 +706,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureNumLayers) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -768,7 +747,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureNumSamples) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -804,7 +783,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureDimensions_1d_WithoutLod) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -844,7 +823,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureDimensions_1d_WithI32Lod) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -883,7 +862,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureDimensions_1d_WithU32Lod) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -921,7 +900,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureDimensions_2d_WithoutLod) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -962,7 +941,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureDimensions_2d_WithI32Lod) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1001,7 +980,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureDimensions_3d) {
 )";
 
     capabilities = core::ir::Capabilities{core::ir::Capability::kAllowVectorElementPointer};
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1038,7 +1017,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_1DF32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1074,7 +1053,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_2DLevelI32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1111,7 +1090,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_3DLevelU32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1148,7 +1127,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_Multisampled2DI32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1186,7 +1165,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_Depth2DLevelF32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1226,7 +1205,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_Depth2DArrayLevelF32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1264,7 +1243,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, TextureLoad_DepthMultisampledF32) {
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1313,7 +1292,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1362,7 +1341,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1413,7 +1392,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1478,7 +1457,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1544,7 +1523,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1612,7 +1591,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1681,7 +1660,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1745,7 +1724,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1809,7 +1788,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1876,7 +1855,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -1945,7 +1924,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -2008,7 +1987,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -2071,7 +2050,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -2136,7 +2115,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -2203,7 +2182,7 @@ $B1: {  # root
 }
 )";
 
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -2264,7 +2243,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2326,7 +2305,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2389,7 +2368,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2454,7 +2433,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2521,7 +2500,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2583,7 +2562,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2646,7 +2625,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2708,7 +2687,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2773,7 +2752,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2835,7 +2814,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2898,7 +2877,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -2963,7 +2942,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3029,7 +3008,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3094,7 +3073,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3156,7 +3135,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3220,7 +3199,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3286,7 +3265,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3353,7 +3332,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3415,7 +3394,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3479,7 +3458,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3541,7 +3520,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3607,7 +3586,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3668,7 +3647,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3730,7 +3709,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3795,7 +3774,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3861,7 +3840,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3922,7 +3901,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -3987,7 +3966,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4048,7 +4027,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4111,7 +4090,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4176,7 +4155,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4242,7 +4221,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4303,7 +4282,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4368,7 +4347,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4436,7 +4415,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4506,7 +4485,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4578,7 +4557,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4651,7 +4630,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4719,7 +4698,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4789,7 +4768,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4857,7 +4836,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4929,7 +4908,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -4989,7 +4968,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5051,7 +5030,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5115,7 +5094,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5181,7 +5160,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5248,7 +5227,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5310,7 +5289,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5374,7 +5353,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5436,7 +5415,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5502,7 +5481,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5565,7 +5544,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5629,7 +5608,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5695,7 +5674,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5763,7 +5742,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5829,7 +5808,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5866,7 +5845,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, QuantizeToF16) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5923,7 +5902,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -5997,7 +5976,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -6062,7 +6041,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -6139,7 +6118,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -6218,7 +6197,7 @@ $B1: {  # root
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6259,7 +6238,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack2x16Float) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -6298,7 +6277,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack2x16Float) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6344,7 +6323,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack2x16Snorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6387,7 +6366,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack2x16snorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6431,7 +6410,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack2x16unorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6472,7 +6451,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack2x16unorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6524,7 +6503,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack4x8Snorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6569,7 +6548,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack4x8Snorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6619,7 +6598,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack4x8Unorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6664,7 +6643,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack4x8Unorm) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6706,7 +6685,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack4xI8) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6748,7 +6727,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack4xI8) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6790,7 +6769,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack4xU8) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6832,7 +6811,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Unpack4xU8) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -6869,7 +6848,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Dot4U8Packed) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6907,7 +6886,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Dot4I8Packed) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
 
     EXPECT_EQ(expect, str());
 }
@@ -6949,7 +6928,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Pack4xI8Clamp) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -6989,7 +6968,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Asinh) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7029,7 +7008,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Acosh) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7069,7 +7048,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, Atanh) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7107,7 +7086,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, CountOneBits) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7145,7 +7124,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, ReverseBits) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7180,7 +7159,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SubgroupAndLiteralVec) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7213,7 +7192,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SubgroupShuffleXor) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7249,7 +7228,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SubgroupInclusiveAdd) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7285,7 +7264,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SubgroupInclusiveMul) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7318,7 +7297,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SubgroupShuffleUp) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7351,7 +7330,7 @@ TEST_F(HlslWriter_BuiltinPolyfillTest, SubgroupShuffleDown) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7403,7 +7382,7 @@ __modf_result_f32 = struct @align(4) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7455,7 +7434,7 @@ __modf_result_vec3_f32 = struct @align(16) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7511,7 +7490,7 @@ __frexp_result_f32 = struct @align(4) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
     EXPECT_EQ(expect, str());
 }
 
@@ -7567,7 +7546,68 @@ __frexp_result_vec3_f32 = struct @align(16) {
   }
 }
 )";
-    Run(BuiltinPolyfill);
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{});
+    EXPECT_EQ(expect, str());
+}
+
+TEST_F(HlslWriter_BuiltinPolyfillTest, Trunc) {
+    auto* a = b.FunctionParam<f32>("a");
+    auto* func = b.Function("foo", ty.f32());
+    func->SetParams({a});
+    b.Append(func->Block(), [&] { b.Return(func, b.Call(ty.f32(), core::BuiltinFn::kTrunc, a)); });
+
+    auto* src = R"(
+%foo = func(%a:f32):f32 {
+  $B1: {
+    %3:f32 = trunc %a
+    ret %3
+  }
+}
+)";
+    EXPECT_EQ(src, str());
+
+    auto* expect = R"(
+%foo = func(%a:f32):f32 {
+  $B1: {
+    %3:f32 = floor %a
+    %4:f32 = ceil %a
+    %5:bool = lt %a, 0.0f
+    %6:f32 = hlsl.ternary %3, %4, %5
+    ret %6
+  }
+}
+)";
+
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{.polyfill_trunc = true});
+    EXPECT_EQ(expect, str());
+}
+
+TEST_F(HlslWriter_BuiltinPolyfillTest, Trunc_NoPolyfill) {
+    auto* a = b.FunctionParam<f32>("a");
+    auto* func = b.Function("foo", ty.f32());
+    func->SetParams({a});
+    b.Append(func->Block(), [&] { b.Return(func, b.Call(ty.f32(), core::BuiltinFn::kTrunc, a)); });
+
+    auto* src = R"(
+%foo = func(%a:f32):f32 {
+  $B1: {
+    %3:f32 = trunc %a
+    ret %3
+  }
+}
+)";
+    EXPECT_EQ(src, str());
+
+    auto* expect = R"(
+%foo = func(%a:f32):f32 {
+  $B1: {
+    %3:f32 = trunc %a
+    ret %3
+  }
+}
+)";
+
+    Run(BuiltinPolyfill, BuiltinPolyfillConfig{.polyfill_trunc = false});
     EXPECT_EQ(expect, str());
 }
 

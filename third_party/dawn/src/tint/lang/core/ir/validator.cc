@@ -110,6 +110,7 @@
 #include "src/tint/utils/ice/ice.h"
 #include "src/tint/utils/internal_limits.h"
 #include "src/tint/utils/macros/defer.h"
+#include "src/tint/utils/math/math.h"
 #include "src/tint/utils/result.h"
 #include "src/tint/utils/rtti/castable.h"
 #include "src/tint/utils/rtti/switch.h"
@@ -229,9 +230,7 @@ void WalkStructMembers(CTX& ctx, const core::type::Struct* str, IMPL&& impl) {
 /// @param impl an impl function to be run, see WalkTypeAndMembers for details
 template <typename CTX, typename IMPL>
 void WalkArrayElements(CTX& ctx, const core::type::Array* arr, IMPL&& impl) {
-    tint::Switch(
-        arr->ElemType(), [&](const core::type::Struct* s) { WalkStructMembers(ctx, s, impl); },
-        [&](const core::type::Array* a) { WalkArrayElements(ctx, a, impl); });
+    WalkTypeAndMembers(ctx, arr->ElemType(), IOAttributes{}, impl);
 }
 
 /// Helper for walking a type that maybe a struct, calling an impl function for the type and each of
@@ -252,13 +251,14 @@ void WalkTypeAndMembers(CTX& ctx,
         [&](const core::type::Array* a) { WalkArrayElements(ctx, a, impl); });
 }
 
-/// @returns true if the type or any contained types are atomic
-/// @param ty root of the types to walks
-bool ContainsAtomic(const core::type::Type* ty) {
+/// @returns true if the type or any contained types are of type T
+/// @param ty root of the types to walk
+template <typename T>
+bool ContainsType(const core::type::Type* ty) {
     bool found = false;
     WalkTypeAndMembers(found, ty, IOAttributes{},
                        [&](bool& ctx, const core::type::Type* t, const IOAttributes&) {
-                           if (t != nullptr && t->Is<core::type::Atomic>()) {
+                           if (t != nullptr && t->DeepestElement()->Is<T>()) {
                                ctx = true;
                            }
                        });
@@ -2198,11 +2198,19 @@ void Validator::CheckType(const core::type::Type* root,
                         diag() << "struct member must not have an alignment of 0";
                         return false;
                     }
+                    if (!tint::IsPowerOfTwo(member->Align())) {
+                        diag() << "struct member alignment must be a power of 2";
+                        return false;
+                    }
+
                     if (member->Type()->Align() == 0) {
                         diag() << "struct member type must not have an alignment of 0";
                         return false;
                     }
-
+                    if (!tint::IsPowerOfTwo(member->Type()->Align())) {
+                        diag() << "struct member type alignment must be a power of 2";
+                        return false;
+                    }
                     if (!capabilities_.Contains(Capability::kAllowStructMatrixDecorations)) {
                         if (member->RowMajor()) {
                             diag() << "Row major annotation not allowed on structures";
@@ -2232,25 +2240,11 @@ void Validator::CheckType(const core::type::Type* root,
                         }
                     }
 
-                    auto padding = member->Offset() - cur_offset;
-                    if (padding >= internal_limits::kMaxStructMemberPadding) {
-                        diag() << "struct member padding (" << padding
-                               << ") is larger then the max ("
-                               << internal_limits::kMaxStructMemberPadding << ")";
-                        return false;
-                    }
-                    cur_offset += padding + member->MinimumRequiredSize();
+                    cur_offset += (member->Offset() - cur_offset) + member->MinimumRequiredSize();
                 }
                 if (str->Size() < cur_offset) {
                     diag() << "struct size (" << str->Size()
                            << ") is smaller than the end of the last member (" << cur_offset << ")";
-                    return false;
-                }
-
-                auto padding = str->Size() - cur_offset;
-                if (padding >= internal_limits::kMaxStructMemberPadding) {
-                    diag() << "struct padding (" << padding << ") is larger then the max ("
-                           << internal_limits::kMaxStructMemberPadding << ")";
                     return false;
                 }
 
@@ -2651,10 +2645,10 @@ void Validator::CheckFunction(const Function* func) {
         return;
     }
 
-    if (!func->Block()) {
-        AddError(func) << "root block for function is undefined";
-        return;
-    }
+    // Note: This is not a validator error because Function::SetBlock() asserts that the block is
+    // not null, and the disassembler will crash if this is not null. This should only be hit due
+    // to some sort of corruption, not a bad shader/programmer error.
+    TINT_ASSERT(func->Block()) << "root block for function is undefined";
 
     if (func->Block()->Is<ir::MultiInBlock>()) {
         AddError(func) << "root block for function cannot be a multi-in block";
@@ -3513,17 +3507,13 @@ void Validator::CheckVar(const Var* var) {
         }
     }
 
-    if (ContainsAtomic(mv->StoreType())) {
-        if (mv->AddressSpace() == AddressSpace::kStorage) {
-            if (mv->Access() != core::Access::kReadWrite) {
-                AddError(var)
-                    << "atomic variables in 'storage' address space must have 'read_write' "
-                       "access mode";
-                return;
-            }
-        } else if (mv->AddressSpace() != AddressSpace::kWorkgroup) {
+    if (ContainsType<core::type::Atomic>(mv->StoreType())) {
+        bool is_workgroup = mv->AddressSpace() == AddressSpace::kWorkgroup;
+        bool is_read_write_storage = mv->AddressSpace() == AddressSpace::kStorage &&
+                                     mv->Access() == core::Access::kReadWrite;
+        if (!is_workgroup && !is_read_write_storage) {
             AddError(var)
-                << "atomic variables must be in the 'workgroup' or 'storage' address space";
+                << "atomic types may only be used by 'workspace' or read write 'storage' variables";
             return;
         }
     }
@@ -3591,6 +3581,11 @@ void Validator::CheckVar(const Var* var) {
     if (mv->AddressSpace() == AddressSpace::kImmediate) {
         if (mv->StoreType() && !mv->StoreType()->IsHostShareable()) {
             AddError(var) << "vars in the 'immediate' address space must be host-shareable";
+            return;
+        }
+
+        if (ContainsType<core::type::F16>(mv->StoreType())) {
+            AddError(var) << "vars in the 'immediate' address space cannot contain f16 types";
             return;
         }
     }
@@ -3784,10 +3779,40 @@ void Validator::CheckInterpolation(const CastableBase* anchor,
                                         "'kAllowLocationForNumericElements' capability";
                 }
 
-                if (t->IsIntegerScalar()) {
+                if (t->IsIntegerScalarOrVector()) {
                     if (a.interpolation.value().type != InterpolationType::kFlat) {
                         AddError(anchor)
                             << "interpolation attribute type must be flat for integral types";
+                    }
+                }
+
+                auto interp_type = a.interpolation.value().type;
+                auto interp_sampling = a.interpolation.value().sampling;
+                if (interp_sampling != InterpolationSampling::kUndefined) {
+                    switch (interp_type) {
+                        case InterpolationType::kFlat:
+                            if (interp_sampling != InterpolationSampling::kFirst &&
+                                interp_sampling != InterpolationSampling::kEither) {
+                                AddError(anchor) << "flat interpolation can only use 'first', "
+                                                    "'either' or undefined sampling parameters";
+                            }
+                            break;
+                        case InterpolationType::kLinear:
+                        case InterpolationType::kPerspective:
+                            if (interp_sampling != InterpolationSampling::kCenter &&
+                                interp_sampling != InterpolationSampling::kCentroid &&
+                                interp_sampling != InterpolationSampling::kSample) {
+                                AddError(anchor) << "linear and perspective interpolation can only "
+                                                    "use 'center', 'centroid', 'sample', or "
+                                                    "undefined sampling parameters";
+                            }
+                            break;
+                        case InterpolationType::kUndefined:
+                            AddError(anchor) << "undefined interpolation should on have an "
+                                                "undefined sampling parameter";
+                            break;
+                        default:
+                            TINT_UNREACHABLE();
                     }
                 }
 
@@ -4199,6 +4224,9 @@ void Validator::CheckMemberBuiltinCall(const MemberBuiltinCall* call) {
     }
 
     if (result->return_type != call->Result()->Type()) {
+        // Note: This is not currently tested in core unittests as there are no concrete
+        // MemberBuiltinCall implementations in core IR. This is tested by backend-specific
+        // (e.g. HLSL) validation tests.
         AddError(call) << "member call result type " << NameOf(call->Result()->Type())
                        << " does not match builtin return type " << NameOf(result->return_type);
     }
@@ -5224,16 +5252,12 @@ void Validator::CheckOperandsMatchTarget(const Instruction* source_inst,
 
 const core::type::Type* Validator::GetVectorPtrElementType(const Instruction* inst, size_t idx) {
     auto* operand = inst->Operands()[idx];
-    if (DAWN_UNLIKELY(!operand)) {
-        AddError(inst, idx) << "missing element operand";
-        return nullptr;
-    }
+    // All callers call CheckResultsAndOperands() beforehand, so this should never be null
+    TINT_ASSERT(operand) << "missing element operand";
 
+    // See above
     auto* type = operand->Type();
-    if (DAWN_UNLIKELY(!type)) {
-        AddError(inst, idx) << "missing operand type";
-        return nullptr;
-    }
+    TINT_ASSERT(type) << "missing operand type";
 
     auto* memory_view_ty = type->As<core::type::MemoryView>();
     if (DAWN_LIKELY(memory_view_ty)) {

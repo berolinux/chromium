@@ -89,11 +89,11 @@ load("//litert:tensorflow_source_rules.bzl", "tensorflow_source_repo")
 
 tensorflow_source_repo(
     name = "org_tensorflow",
-    patches = ["//:PATCH.tf_xla_tsl_win_copts"],
+    patches = ["//:PATCH.flatbuffers_windows_no_bash"],
     protobuf_patches = ["//:PATCH.protobuf_port_msvc_compat"],
-    sha256 = "29537a5e96309384f3d897fbb52ace92c9a4c9ab3f1f624e0194c6641eed0478",
-    strip_prefix = "tensorflow-ebdc89b14098fa5f58f019dfeae52cfd109953df",
-    urls = ["https://github.com/tensorflow/tensorflow/archive/ebdc89b14098fa5f58f019dfeae52cfd109953df.tar.gz"],
+    sha256 = "977114079cda0d6aa9d05bc73ae2c2e3d36705fbb041e631a564e4d42e1e1dd9",
+    strip_prefix = "tensorflow-49e7f1937d1509dd7fea41bff9ccc994baa97258",
+    urls = ["https://github.com/tensorflow/tensorflow/archive/49e7f1937d1509dd7fea41bff9ccc994baa97258.tar.gz"],
 )
 
 # Initialize the TensorFlow repository and all dependencies.
@@ -310,6 +310,17 @@ http_archive(
     sha256 = "8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155",
     strip_prefix = "tomlplusplus-3.4.0",
     url = "https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz",
+)
+
+# RE2
+http_archive(
+    name = "com_googlesource_code_re2",
+    sha256 = "7b2b3aa8241eac25f674e5b5b2e23d4ac4f0a8891418a2661869f736f03f57f4",
+    strip_prefix = "re2-2024-03-01",
+    urls = [
+        "https://github.com/google/re2/archive/refs/tags/2024-03-01.tar.gz",
+        "https://storage.googleapis.com/mirror.tensorflow.org/github.com/google/re2/archive/refs/tags/2024-03-01.tar.gz",
+    ],
 )
 
 load("@rules_kotlin//kotlin:repositories.bzl", "kotlin_repositories")

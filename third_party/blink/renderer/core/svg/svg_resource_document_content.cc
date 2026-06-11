@@ -22,6 +22,7 @@
 
 #include "third_party/blink/renderer/core/svg/svg_resource_document_content.h"
 
+#include "base/auto_reset.h"
 #include "base/notreached.h"
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -47,16 +48,8 @@ bool CanReuseContent(const SVGResourceDocumentContent& content) {
 }
 
 bool AllowedRequestMode(const ResourceRequest& request) {
-  // Same-origin
-  if (request.GetMode() == network::mojom::blink::RequestMode::kSameOrigin) {
-    return true;
-  }
-  // CORS with same-origin credentials mode ("CORS anonymous").
-  if (request.GetMode() == network::mojom::blink::RequestMode::kCors) {
-    return request.GetCredentialsMode() ==
-           network::mojom::CredentialsMode::kSameOrigin;
-  }
-  return false;
+  return request.GetMode() == network::mojom::blink::RequestMode::kSameOrigin ||
+         request.GetMode() == network::mojom::blink::RequestMode::kCors;
 }
 
 }  // namespace
@@ -157,9 +150,7 @@ SVGResourceDocumentContent::UpdateDocument(scoped_refptr<SharedBuffer> data,
 }
 
 void SVGResourceDocumentContent::LoadingFinished() {
-  LocalFrame* frame = document_host_->GetFrame();
-  frame->View()->UpdateAllLifecyclePhasesExceptPaint(
-      DocumentUpdateReason::kSVGImage);
+  UpdateLifecycleForUse();
   UpdateStatus(ResourceStatus::kCached);
 }
 
@@ -244,7 +235,22 @@ SVGResourceTarget* SVGResourceDocumentContent::GetResourceTarget(
   return &svg_target->EnsureResourceTarget();
 }
 
+void SVGResourceDocumentContent::UpdateLifecycleForUse() {
+  if (!document_host_) {
+    return;
+  }
+  // Temporarily disable content-changed notifications triggered by the
+  // lifecycle update.
+  base::AutoReset validate_scope(&inhibit_content_change_, true);
+  LocalFrame* frame = document_host_->GetFrame();
+  frame->View()->UpdateAllLifecyclePhasesExceptPaint(
+      DocumentUpdateReason::kSVGImage);
+}
+
 void SVGResourceDocumentContent::ContentChanged() {
+  if (inhibit_content_change_) {
+    return;
+  }
   for (auto& observer : observers_) {
     observer->ResourceContentChanged(this);
   }
@@ -273,9 +279,7 @@ SVGResourceDocumentContent* SVGResourceDocumentContent::Fetch(
     FetchParameters& params,
     Document& document) {
   CHECK(!params.Url().IsNull());
-  // Callers need to set the request and credentials mode to something suitably
-  // restrictive. This limits the actual modes (simplifies caching) that we
-  // allow and avoids accidental creation of overly privileged requests.
+  // Callers need to set a CORS-enabled request mode (kSameOrigin or kCors).
   CHECK(AllowedRequestMode(params.GetResourceRequest()));
 
   DCHECK_EQ(params.GetResourceRequest().GetRequestContext(),

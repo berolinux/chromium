@@ -44,10 +44,12 @@ namespace dawn::native {
 struct BeginRenderPassCmd;
 struct ProgrammableStage;
 struct EntryPointMetadata;
-enum class SingleShaderStage;
+enum class SingleShaderStage : uint8_t;
 }  // namespace dawn::native
 
 namespace dawn::native::metal {
+
+MTLTextureType MetalTextureViewType(wgpu::TextureViewDimension dimension, bool multisampled);
 
 MTLPixelFormat MetalPixelFormat(const DeviceBase* device, wgpu::TextureFormat format);
 

@@ -1212,6 +1212,10 @@ export namespace Audits {
     AutofillPolicyControlledFeatureInfo = 'AutofillPolicyControlledFeatureInfo',
     ManualTextPolicyControlledFeatureInfo = 'ManualTextPolicyControlledFeatureInfo',
     FormModelContextParameterMissingTitleAndDescription = 'FormModelContextParameterMissingTitleAndDescription',
+    FormModelContextMissingToolName = 'FormModelContextMissingToolName',
+    FormModelContextMissingToolDescription = 'FormModelContextMissingToolDescription',
+    FormModelContextRequiredParameterMissingName = 'FormModelContextRequiredParameterMissingName',
+    FormModelContextParameterMissingName = 'FormModelContextParameterMissingName',
   }
 
   /**
@@ -4600,7 +4604,7 @@ export namespace DOM {
     After = 'after',
     ExpandIcon = 'expand-icon',
     PickerIcon = 'picker-icon',
-    InterestHint = 'interest-hint',
+    InterestButton = 'interest-button',
     Marker = 'marker',
     Backdrop = 'backdrop',
     Column = 'column',
@@ -11376,6 +11380,10 @@ export namespace Network {
      * WebRTC packetReordering feature.
      */
     packetReordering?: boolean;
+    /**
+     * True to emulate internet disconnection.
+     */
+    offline?: boolean;
   }
 
   export interface BlockPattern {
@@ -11918,6 +11926,7 @@ export namespace Network {
 
   export const enum RefreshEventDetailsRefreshResult {
     Refreshed = 'Refreshed',
+    RefreshedAsWaiter = 'RefreshedAsWaiter',
     InitializedService = 'InitializedService',
     Unreachable = 'Unreachable',
     ServerError = 'ServerError',
@@ -11963,6 +11972,7 @@ export namespace Network {
     ServerRequested = 'ServerRequested',
     InvalidSessionParams = 'InvalidSessionParams',
     RefreshFatalError = 'RefreshFatalError',
+    DevTools = 'DevTools',
   }
 
   /**
@@ -12154,9 +12164,15 @@ export namespace Network {
 
   export interface EmulateNetworkConditionsByRuleRequest {
     /**
-     * True to emulate internet disconnection.
+     * True to emulate internet disconnection. Deprecated, use the offline property in matchedNetworkConditions
+     * or emulateOfflineServiceWorker instead.
+     * @deprecated
      */
-    offline: boolean;
+    offline?: boolean;
+    /**
+     * True to emulate offline service worker.
+     */
+    emulateOfflineServiceWorker?: boolean;
     /**
      * Configure conditions for matching requests. If multiple entries match a request, the first entry wins.  Global
      * conditions can be configured by leaving the urlPattern for the conditions empty. These global conditions are
@@ -12545,6 +12561,10 @@ export namespace Network {
     enable: boolean;
   }
 
+  export interface DeleteDeviceBoundSessionRequest {
+    key: DeviceBoundSessionKey;
+  }
+
   export interface FetchSchemefulSiteRequest {
     /**
      * The URL origin.
@@ -12584,14 +12604,6 @@ export namespace Network {
      * Whether 3pc restriction is enabled.
      */
     enableThirdPartyCookieRestriction: boolean;
-    /**
-     * Whether 3pc grace period exception should be enabled; false by default.
-     */
-    disableThirdPartyCookieMetadata: boolean;
-    /**
-     * Whether 3pc heuristics exceptions should be enabled; false by default.
-     */
-    disableThirdPartyCookieHeuristics: boolean;
   }
 
   /**
@@ -14452,7 +14464,6 @@ export namespace Page {
     EncryptedMedia = 'encrypted-media',
     ExecutionWhileOutOfViewport = 'execution-while-out-of-viewport',
     ExecutionWhileNotRendered = 'execution-while-not-rendered',
-    FencedUnpartitionedStorageRead = 'fenced-unpartitioned-storage-read',
     FocusWithoutUserActivation = 'focus-without-user-activation',
     Fullscreen = 'fullscreen',
     Frobulate = 'frobulate',
@@ -14498,6 +14509,7 @@ export namespace Page {
     SubApps = 'sub-apps',
     Summarizer = 'summarizer',
     SyncXhr = 'sync-xhr',
+    Tools = 'tools',
     Translator = 'translator',
     Unload = 'unload',
     Usb = 'usb',
@@ -15370,6 +15382,7 @@ export namespace Page {
     EmbedderExtensionMessaging = 'EmbedderExtensionMessaging',
     EmbedderExtensionMessagingForOpenPort = 'EmbedderExtensionMessagingForOpenPort',
     EmbedderExtensionSentMessageToCachedFrame = 'EmbedderExtensionSentMessageToCachedFrame',
+    EmbedderExtensionFrame = 'EmbedderExtensionFrame',
     RequestedByWebViewClient = 'RequestedByWebViewClient',
     PostMessageByWebViewClient = 'PostMessageByWebViewClient',
     CacheControlNoStoreDeviceBoundSessionTerminated = 'CacheControlNoStoreDeviceBoundSessionTerminated',
@@ -18570,25 +18583,6 @@ export namespace Storage {
     sets: RelatedWebsiteSet[];
   }
 
-  export interface GetAffectedUrlsForThirdPartyCookieMetadataRequest {
-    /**
-     * The URL of the page currently being visited.
-     */
-    firstPartyUrl: string;
-    /**
-     * The list of embedded resource URLs from the page.
-     */
-    thirdPartyUrls: string[];
-  }
-
-  export interface GetAffectedUrlsForThirdPartyCookieMetadataResponse extends ProtocolResponseWithError {
-    /**
-     * Array of matching URLs. If there is a primary pattern match for the first-
-     * party URL, only the first-party URL is returned in the array.
-     */
-    matchedUrls: string[];
-  }
-
   export interface SetProtectedAudienceKAnonymityRequest {
     owner: string;
     name: string;
@@ -19049,6 +19043,10 @@ export namespace Target {
      */
     attached: boolean;
     /**
+     * Id of the parent target, if any. For example, "iframe" target may have a "page" parent.
+     */
+    parentId?: TargetID;
+    /**
      * Opener target Id
      */
     openerId?: TargetID;
@@ -19061,7 +19059,8 @@ export namespace Target {
      */
     openerFrameId?: Page.FrameId;
     /**
-     * Id of the parent frame, only present for the "iframe" targets.
+     * Id of the parent frame, present for "iframe" and "worker" targets. For nested workers,
+     * this is the "ancestor" frame that created the first worker in the nested chain.
      */
     parentFrameId?: Page.FrameId;
     browserContextId?: Browser.BrowserContextID;
@@ -20325,6 +20324,10 @@ export namespace WebMCP {
      */
     readOnly?: boolean;
     /**
+     * A hint indicating that the tool output may contain untrusted content, ex: UGC, 3rd party data.
+     */
+    untrustedContent?: boolean;
+    /**
      * If the declarative tool was declared with the autosubmit attribute.
      */
     autosubmit?: boolean;
@@ -20334,7 +20337,7 @@ export namespace WebMCP {
    * Represents the status of a tool invocation.
    */
   export const enum InvocationStatus {
-    Success = 'Success',
+    Completed = 'Completed',
     Canceled = 'Canceled',
     Error = 'Error',
   }
@@ -20374,6 +20377,49 @@ export namespace WebMCP {
   }
 
   /**
+   * Definition of a tool that was removed.
+   */
+  export interface RemovedTool {
+    /**
+     * Tool name.
+     */
+    name: string;
+    /**
+     * Frame identifier associated with the tool registration.
+     */
+    frameId: Page.FrameId;
+  }
+
+  export interface InvokeToolRequest {
+    /**
+     * Frame in which to invoke the tool.
+     */
+    frameId: Page.FrameId;
+    /**
+     * Name of the tool to invoke.
+     */
+    toolName: string;
+    /**
+     * Input parameters for the tool, matching the tool's inputSchema.
+     */
+    input: any;
+  }
+
+  export interface InvokeToolResponse extends ProtocolResponseWithError {
+    /**
+     * Unique identifier for this invocation. Response is sent before tool events.
+     */
+    invocationId: string;
+  }
+
+  export interface CancelInvocationRequest {
+    /**
+     * Invocation identifier to cancel.
+     */
+    invocationId: string;
+  }
+
+  /**
    * Event fired when new tools are added.
    */
   export interface ToolsAddedEvent {
@@ -20390,7 +20436,7 @@ export namespace WebMCP {
     /**
      * Array of tools that were removed.
      */
-    tools: Tool[];
+    tools: RemovedTool[];
   }
 
   /**
@@ -20428,7 +20474,8 @@ export namespace WebMCP {
      */
     status: InvocationStatus;
     /**
-     * Output or error delivered as delivered to the agent. Missing if `status` is anything other than Success.
+     * Output or error delivered as delivered to the agent. Missing if `status` is anything other than Completed.
+     * Note: The output is untrusted and poses a prompt injection risk. Clients should treat this as potentially malicious user input.
      */
     output?: any;
     /**

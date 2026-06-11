@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/vulkan/TextureVk.h"
 
 #include <iostream>
@@ -323,8 +328,8 @@ VkImageMemoryBarrier BuildMemoryBarrier(const Texture* texture,
     barrier.pNext = nullptr;
     barrier.srcAccessMask = VulkanAccessFlags(lastUsage, format);
     barrier.dstAccessMask = VulkanAccessFlags(usage, format);
-    barrier.oldLayout = VulkanImageLayout(format, lastUsage);
-    barrier.newLayout = VulkanImageLayout(format, usage);
+    barrier.oldLayout = texture->VulkanImageLayout(lastUsage);
+    barrier.newLayout = texture->VulkanImageLayout(usage);
     barrier.image = texture->GetHandle();
     barrier.subresourceRange.aspectMask = VulkanAspectMask(range.aspects);
     barrier.subresourceRange.baseMipLevel = range.baseMipLevel;
@@ -668,6 +673,9 @@ VkImageUsageFlags VulkanImageUsage(const DeviceBase* device,
         }
     }
     if (usage & wgpu::TextureUsage::StorageBinding) {
+        // Storage bit should only be included if the format actually supports a storage uage.
+        DAWN_ASSERT(format.SupportsReadOnlyStorageUsage() ||
+                    format.SupportsWriteOnlyStorageUsage());
         flags |= VK_IMAGE_USAGE_STORAGE_BIT;
     }
     if (usage & wgpu::TextureUsage::RenderAttachment) {
@@ -694,34 +702,44 @@ VkImageUsageFlags VulkanImageUsage(const DeviceBase* device,
     return flags;
 }
 
+VkImageCreateFlags VulkanImageCreateFlags(const DeviceBase* device,
+                                          wgpu::TextureUsage usage,
+                                          const Format& format,
+                                          uint32_t sampleCount) {
+    VkImageCreateFlags vkCreateFlags = 0;
+
+    // If the MSAARenderToSingleSampled feature is enabled, textures with RenderAttachment usage
+    // need to have the VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT flag set so
+    // that they can be used as a render target with an implicit sample count. syoussefi@ has
+    // confirmed that this is expected to be cheap or no cost on hardware with the extension.
+    if (device->HasFeature(Feature::MSAARenderToSingleSampled) &&
+        (usage & wgpu::TextureUsage::RenderAttachment) && sampleCount == 1 &&
+        !format.HasDepthOrStencil()) {
+        vkCreateFlags |= VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;
+    }
+
+    return vkCreateFlags;
+}
+
 // Chooses which Vulkan image layout should be used for the given Dawn usage. Note that this
 // layout must match the layout given to various Vulkan operations as well as the layout given
 // to descriptor set writes.
-VkImageLayout VulkanImageLayout(const Format& format, wgpu::TextureUsage usage) {
-    if (usage == wgpu::TextureUsage::None) {
-        return VK_IMAGE_LAYOUT_UNDEFINED;
+VkImageLayout VulkanImageLayout(const Format& format,
+                                wgpu::TextureUsage usage,
+                                wgpu::TextureUsage allowedUsage = wgpu::TextureUsage::None) {
+    if (allowedUsage == wgpu::TextureUsage::None) {
+        allowedUsage = usage;
     }
 
-    if (!wgpu::HasZeroOrOneBits(usage)) {
-        // sampled | (some sort of readonly depth-stencil aspect) is the only possible multi-bit
-        // usage, if more appear we will need additional special-casing.
-        DAWN_ASSERT(IsSubset(
-            usage, wgpu::TextureUsage::TextureBinding | kDepthReadOnlyStencilWritableAttachment |
-                       kDepthWritableStencilReadOnlyAttachment | kReadOnlyRenderAttachment));
-
-        if (IsSubset(kDepthReadOnlyStencilWritableAttachment, usage)) {
-            return VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL;
-        } else if (IsSubset(kDepthWritableStencilReadOnlyAttachment, usage)) {
-            return VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL;
-        } else {
-            DAWN_ASSERT(
-                IsSubset(usage, kReadOnlyRenderAttachment | wgpu::TextureUsage::TextureBinding));
-            return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-        }
-    }
-
-    // Usage has a single bit so we can switch on its value directly.
+    // Note some of these cases have one bit, others have multiple bits.
+#if DAWN_COMPILER_IS(CLANG)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wswitch"
+#endif
     switch (usage) {
+        case wgpu::TextureUsage::None:
+            return VK_IMAGE_LAYOUT_UNDEFINED;
+
         case wgpu::TextureUsage::CopyDst:
             return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 
@@ -733,6 +751,12 @@ VkImageLayout VulkanImageLayout(const Format& format, wgpu::TextureUsage usage) 
             // VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL.
             if (format.HasDepthOrStencil() && format.IsRenderable()) {
                 return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            }
+            // Sampled textures can be used simultaneously as read only storage. If storage usage is
+            // allowed fall back to VK_IMAGE_LAYOUT_GENERAL.
+            // TODO(crbug.com/392121643): Investigate potential optimizations.
+            if (allowedUsage & (wgpu::TextureUsage::StorageBinding | kReadOnlyStorageTexture)) {
+                return VK_IMAGE_LAYOUT_GENERAL;
             }
             return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -749,6 +773,7 @@ VkImageLayout VulkanImageLayout(const Format& format, wgpu::TextureUsage usage) 
             // VK_IMAGE_LAYOUT_GENERAL layout.
         case wgpu::TextureUsage::StorageBinding:
         case kReadOnlyStorageTexture:
+        case kReadOnlyStorageTexture | wgpu::TextureUsage::TextureBinding:
         case kWriteOnlyStorageTexture:
             return VK_IMAGE_LAYOUT_GENERAL;
 
@@ -759,7 +784,14 @@ VkImageLayout VulkanImageLayout(const Format& format, wgpu::TextureUsage usage) 
                 return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             }
 
+        case kDepthReadOnlyStencilWritableAttachment:
+        case kDepthReadOnlyStencilWritableAttachment | wgpu::TextureUsage::TextureBinding:
+            return VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL;
+        case kDepthWritableStencilReadOnlyAttachment:
+        case kDepthWritableStencilReadOnlyAttachment | wgpu::TextureUsage::TextureBinding:
+            return VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL;
         case kReadOnlyRenderAttachment:
+        case kReadOnlyRenderAttachment | wgpu::TextureUsage::TextureBinding:
             return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
         case kPresentReleaseTextureUsage:
@@ -779,10 +811,10 @@ VkImageLayout VulkanImageLayout(const Format& format, wgpu::TextureUsage usage) 
         case wgpu::TextureUsage::StorageAttachment:
             // TODO(dawn:1704): Support PLS on Vulkan.
             DAWN_UNREACHABLE();
-
-        case wgpu::TextureUsage::None:
-            break;
     }
+#if DAWN_COMPILER_IS(CLANG)
+#pragma clang diagnostic pop
+#endif
     DAWN_UNREACHABLE();
 }
 
@@ -892,6 +924,10 @@ void Texture::NotifySwapChainPresent() {
 
 void Texture::SetIsExternalSwapchainTexture(bool isSwapChainTexture) {
     mIsExternalSwapChainTexture = isSwapChainTexture;
+}
+
+VkImageLayout Texture::VulkanImageLayout(wgpu::TextureUsage usage) const {
+    return dawn::native::vulkan::VulkanImageLayout(GetFormat(), usage, GetUsage());
 }
 
 void Texture::SetLabelImpl() {
@@ -1394,8 +1430,7 @@ VkImageLayout Texture::GetCurrentLayout(Aspect aspect,
                                         uint32_t arrayLayer,
                                         uint32_t mipLevel) const {
     DAWN_ASSERT(GetFormat().aspects == Aspect::Color);
-    return VulkanImageLayout(GetFormat(),
-                             mSubresourceLastSyncInfos.Get(aspect, arrayLayer, mipLevel).usage);
+    return VulkanImageLayout(mSubresourceLastSyncInfos.Get(aspect, arrayLayer, mipLevel).usage);
 }
 
 bool Texture::UseCombinedAspects() const {
@@ -1454,6 +1489,8 @@ MaybeError InternalTexture::Initialize(VkImageUsageFlags extraUsages) {
     createInfo.usage = VulkanImageUsage(device, GetInternalUsage(), GetFormat()) | extraUsages;
     createInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     createInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    createInfo.flags =
+        VulkanImageCreateFlags(device, GetInternalUsage(), GetFormat(), GetSampleCount());
 
     std::vector<VkFormat> viewFormats;
     bool requiresViewFormatsList = GetViewFormats().any();
@@ -1474,17 +1511,6 @@ MaybeError InternalTexture::Initialize(VkImageUsageFlags extraUsages) {
         // Note: we cannot include R8 & RG8 in the viewFormats list of
         // G8_B8R8_2PLANE_420_UNORM. The Vulkan validation layer will disallow that.
         createInfo.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
-    }
-
-    // If the MSAARenderToSingleSampled feature is enabled, textures with RenderAttachment
-    // usage need to have VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT set
-    // so that they can be used as a render target with an implicit sample count. syoussefi@
-    // has confirmed that this is expected to be very cheap or no cost on hardware that
-    // supports the extension.
-    if (device->HasFeature(Feature::MSAARenderToSingleSampled) &&
-        (GetInternalUsage() & wgpu::TextureUsage::RenderAttachment) && GetSampleCount() == 1 &&
-        !GetFormat().HasDepthOrStencil()) {
-        createInfo.flags |= VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;
     }
 
     // Add the view format list only when the usage does not have storage. Otherwise, the VVL will
@@ -1549,7 +1575,7 @@ MaybeError InternalTexture::Initialize(VkImageUsageFlags extraUsages) {
         "BindImageMemory"));
 
     // crbug.com/1361662
-    // This works around an Intel Gen12 mesa bug due to CCS ambiguates stomping on each other.
+    // This works around an Intel Gen12 Mesa bug due to CCS ambiguates stomping on each other.
     // https://gitlab.freedesktop.org/mesa/mesa/-/issues/7301#note_1826367
     if (device->IsToggleEnabled(Toggle::VulkanClearGen12TextureWithCCSAmbiguateOnCreation)) {
         auto format = GetFormat().format;
@@ -1849,6 +1875,9 @@ MaybeError ImportedTextureBase::OnAfterSubmit() {
     // The submit succeeded, we can replace the previous external semaphore with the pending one.
     if (mExternalSemaphoreHandle != kNullExternalSemaphoreHandle) {
         device->GetExternalSemaphoreService()->CloseHandle(mExternalSemaphoreHandle);
+        // Set the handle to null after it's been closed so that we don't accidentally attempt to
+        // use or close it again if the ExportSemaphore() below fails.
+        mExternalSemaphoreHandle = kNullExternalSemaphoreHandle;
     }
 
     DAWN_TRY_ASSIGN(mExternalSemaphoreHandle,
@@ -2286,6 +2315,10 @@ ResultOrError<VkImageView> TextureView::GetOrCreate2DViewOn3D(uint32_t depthSlic
 bool TextureView::IsYCbCrFilterable() const {
     DAWN_ASSERT(IsYCbCr());
     return mIsYCbCrFilterable;
+}
+
+VkImageLayout TextureView::VulkanImageLayout(wgpu::TextureUsage usage) const {
+    return dawn::native::vulkan::VulkanImageLayout(GetFormat(), usage, GetUsage());
 }
 
 void TextureView::SetLabelImpl() {

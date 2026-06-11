@@ -99,23 +99,23 @@ let watchExpressionsSidebarPaneInstance: WatchExpressionsSidebarPane;
 export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
     UI.ActionRegistration.ActionDelegate, UI.Toolbar.ItemsProvider,
     UI.ContextMenu.Provider<ObjectUI.ObjectPropertiesSection.ObjectPropertyTreeElement|UISourceCodeFrame> {
-  private watchExpressions: WatchExpression[];
+  #watchExpressions: WatchExpression[];
   private emptyElement!: HTMLElement;
-  private readonly watchExpressionsSetting: Common.Settings.Setting<string[]>;
+  #watchExpressionsSetting: Common.Settings.Setting<string[]>;
   private readonly addButton: UI.Toolbar.ToolbarButton;
   private readonly refreshButton: UI.Toolbar.ToolbarButton;
   private readonly treeOutline: ObjectUI.ObjectPropertiesSection.ObjectPropertiesSectionsTreeOutline;
   private readonly expandController: ObjectUI.ObjectPropertiesSection.ObjectPropertiesSectionsTreeExpandController;
   private readonly linkifier: Components.Linkifier.Linkifier;
-  private constructor() {
+  constructor() {
     super({useShadowDom: true});
     this.registerRequiredCSS(watchExpressionsSidebarPaneStyles, objectValueStyles);
 
     // TODO(szuend): Replace with a Set once the web test
     // panels/sources/debugger-ui/watch-expressions-preserve-expansion.js is either converted
     // to an e2e test or no longer accesses this variable directly.
-    this.watchExpressions = [];
-    this.watchExpressionsSetting =
+    this.#watchExpressions = [];
+    this.#watchExpressionsSetting =
         Common.Settings.Settings.instance().createLocalSetting<string[]>('watch-expressions', []);
 
     this.addButton = new UI.Toolbar.ToolbarButton(
@@ -154,6 +154,10 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
     return watchExpressionsSidebarPaneInstance;
   }
 
+  get watchExpressions(): WatchExpression[] {
+    return this.#watchExpressions;
+  }
+
   toolbarItems(): UI.Toolbar.ToolbarItem[] {
     return [this.addButton, this.refreshButton];
   }
@@ -162,21 +166,21 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
     if (this.hasFocus()) {
       return;
     }
-    if (this.watchExpressions.length > 0) {
+    if (this.#watchExpressions.length > 0) {
       this.treeOutline.forceSelect();
     }
   }
 
   private saveExpressions(): void {
     const toSave = [];
-    for (let i = 0; i < this.watchExpressions.length; i++) {
-      const expression = this.watchExpressions[i].expression();
+    for (let i = 0; i < this.#watchExpressions.length; i++) {
+      const expression = this.#watchExpressions[i].expression();
       if (expression) {
         toSave.push(expression);
       }
     }
 
-    this.watchExpressionsSetting.set(toSave);
+    this.#watchExpressionsSetting.set(toSave);
   }
 
   private async addButtonClicked(): Promise<void> {
@@ -189,11 +193,11 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
     this.linkifier.reset();
     this.contentElement.removeChildren();
     this.treeOutline.removeChildren();
-    this.watchExpressions = [];
+    this.#watchExpressions = [];
     this.emptyElement = this.contentElement.createChild('div', 'gray-info-message');
     this.emptyElement.textContent = i18nString(UIStrings.noWatchExpressions);
     this.emptyElement.tabIndex = -1;
-    const watchExpressionStrings = this.watchExpressionsSetting.get();
+    const watchExpressionStrings = this.#watchExpressionsSetting.get();
     if (watchExpressionStrings.length) {
       this.emptyElement.classList.add('hidden');
     }
@@ -205,6 +209,7 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
 
       this.createWatchExpression(expression);
     }
+    await Promise.all(this.#watchExpressions.map(we => we.updateComplete));
   }
 
   private createWatchExpression(expression: string|null): WatchExpression {
@@ -213,16 +218,16 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
     UI.ARIAUtils.setLabel(this.contentElement, i18nString(UIStrings.addWatchExpression));
     watchExpression.addEventListener(Events.EXPRESSION_UPDATED, this.watchExpressionUpdated, this);
     this.treeOutline.appendChild(watchExpression.treeElement());
-    this.watchExpressions.push(watchExpression);
+    this.#watchExpressions.push(watchExpression);
     return watchExpression;
   }
 
   private watchExpressionUpdated({data: watchExpression}: Common.EventTarget.EventTargetEvent<WatchExpression>): void {
     if (!watchExpression.expression()) {
-      Platform.ArrayUtilities.removeElement(this.watchExpressions, watchExpression);
+      Platform.ArrayUtilities.removeElement(this.#watchExpressions, watchExpression);
       this.treeOutline.removeChild(watchExpression.treeElement());
-      this.emptyElement.classList.toggle('hidden', Boolean(this.watchExpressions.length));
-      if (this.watchExpressions.length === 0) {
+      this.emptyElement.classList.toggle('hidden', Boolean(this.#watchExpressions.length));
+      if (this.#watchExpressions.length === 0) {
         this.treeOutline.element.remove();
       }
     }
@@ -238,7 +243,7 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
 
   private populateContextMenu(contextMenu: UI.ContextMenu.ContextMenu, event: MouseEvent): void {
     let isEditing = false;
-    for (const watchExpression of this.watchExpressions) {
+    for (const watchExpression of this.#watchExpressions) {
       isEditing = isEditing || watchExpression.isEditing();
     }
 
@@ -248,7 +253,7 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
           {jslogContext: 'add-watch-expression'});
     }
 
-    if (this.watchExpressions.length > 1) {
+    if (this.#watchExpressions.length > 1) {
       contextMenu.debugSection().appendItem(
           i18nString(UIStrings.deleteAllWatchExpressions), this.deleteAllButtonClicked.bind(this),
           {jslogContext: 'delete-all-watch-expressions'});
@@ -259,14 +264,14 @@ export class WatchExpressionsSidebarPane extends UI.Widget.VBox implements
       return;
     }
     const currentWatchExpression =
-        this.watchExpressions.find(watchExpression => treeElement.hasAncestorOrSelf(watchExpression.treeElement()));
+        this.#watchExpressions.find(watchExpression => treeElement.hasAncestorOrSelf(watchExpression.treeElement()));
     if (currentWatchExpression) {
       currentWatchExpression.populateContextMenu(contextMenu, event);
     }
   }
 
   private deleteAllButtonClicked(): void {
-    this.watchExpressions = [];
+    this.#watchExpressions = [];
     this.saveExpressions();
     this.requestUpdate();
   }
@@ -328,6 +333,7 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
   private textPrompt?: ObjectPropertyPrompt;
   private result?: SDK.RemoteObject.RemoteObject|null;
   private preventClickTimeout?: number;
+  #updateComplete: Promise<void> = Promise.resolve();
   constructor(
       expression: string|null,
       expandController: ObjectUI.ObjectPropertiesSection.ObjectPropertiesSectionsTreeExpandController,
@@ -344,6 +350,10 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
 
     this.createWatchExpression();
     this.update();
+  }
+
+  get updateComplete(): Promise<void> {
+    return this.#updateComplete;
   }
 
   treeElement(): UI.TreeOutline.TreeElement {
@@ -382,7 +392,7 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
   update(): void {
     const currentExecutionContext = UI.Context.Context.instance().flavor(SDK.RuntimeModel.ExecutionContext);
     if (currentExecutionContext && this.#expression) {
-      void this.#evaluateExpression(currentExecutionContext, this.#expression).then(result => {
+      this.#updateComplete = this.#evaluateExpression(currentExecutionContext, this.#expression).then(result => {
         if ('object' in result) {
           this.createWatchExpression(result.object, result.exceptionDetails);
         } else {
@@ -391,6 +401,7 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
       });
     } else {
       this.createWatchExpression();
+      this.#updateComplete = Promise.resolve();
     }
   }
 
@@ -426,8 +437,9 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
     this.#treeElement.setDisableSelectFocus(false);
     this.#treeElement.listItemElement.classList.remove('watch-expression-editing');
     if (this.textPrompt) {
+      const text = this.textPrompt.text();
       this.textPrompt.detach();
-      const newExpression = canceled ? this.#expression : this.textPrompt.text();
+      const newExpression = canceled ? this.#expression : text;
       this.textPrompt = undefined;
       this.element.removeChildren();
       this.updateExpression(newExpression);
@@ -441,7 +453,7 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
     }
   }
 
-  private updateExpression(newExpression: string|null): void {
+  updateExpression(newExpression: string|null): void {
     if (this.#expression) {
       this.expandController.stopWatchSectionsWithId(this.#expression);
     }
@@ -456,8 +468,8 @@ export class WatchExpression extends Common.ObjectWrapper.ObjectWrapper<EventTyp
     this.updateExpression(null);
   }
 
-  private createWatchExpression(
-      result?: SDK.RemoteObject.RemoteObject, exceptionDetails?: Protocol.Runtime.ExceptionDetails): void {
+  createWatchExpression(result?: SDK.RemoteObject.RemoteObject, exceptionDetails?: Protocol.Runtime.ExceptionDetails):
+      void {
     this.result = result || null;
 
     this.element.removeChildren();

@@ -27,10 +27,17 @@ namespace optimization_guide {
 
 inline constexpr char kHasMediaTranscripts[] = "has_media_transcripts";
 
+enum class AutofillFieldRedactionReason : int;
+
 namespace features {
 BASE_DECLARE_FEATURE(kAnnotatedPageContentWithAutofillAnnotations);
 BASE_DECLARE_FEATURE(kAnnotatedPageContentAutofillCreditCardRedactions);
+BASE_DECLARE_FEATURE(kAnnotatedPageContentAutofillOtpRedactions);
 }  // namespace features
+
+// Returns true if the given redaction reason is enabled by its feature gate.
+bool IsAutofillRedactionReasonEnabled(
+    AutofillFieldRedactionReason redaction_reason);
 
 struct RenderFrameInfo {
  public:
@@ -43,6 +50,11 @@ struct RenderFrameInfo {
   GURL url;
   std::string serialized_server_token;
   std::optional<optimization_guide::proto::MediaData> media_data;
+
+  // Whether the browser process has verified that this frame (or its process)
+  // has an active popup widget. This is used for defense-in-depth against
+  // compromised renderers spoofing popups.
+  bool has_active_popup = false;
 };
 
 struct TargetNodeInfo {

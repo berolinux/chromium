@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/vulkan/SharedTextureMemoryVk.h"
 
 #include <algorithm>
@@ -225,6 +230,15 @@ ResultOrError<Ref<SharedTextureMemory>> SharedTextureMemory::Create(
     const VkExternalMemoryHandleTypeFlagBits handleType =
         VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 
+    const CombinedLimits& limits = device->GetLimits();
+    DAWN_INVALID_IF(
+        descriptor->size.width == 0 || descriptor->size.width > limits.v1.maxTextureDimension2D,
+        "Resource width (%u) is zero or exceeds maxTextureDimension2D (%u).",
+        descriptor->size.width, limits.v1.maxTextureDimension2D);
+    DAWN_INVALID_IF(
+        descriptor->size.height == 0 || descriptor->size.height > limits.v1.maxTextureDimension2D,
+        "Resource height (%u) is zero or exceeds maxTextureDimension2D (%u).",
+        descriptor->size.height, limits.v1.maxTextureDimension2D);
     DAWN_INVALID_IF(descriptor->size.depthOrArrayLayers != 1, "depthOrArrayLayers was not 1.");
 
     SharedTextureMemoryProperties properties;
@@ -251,8 +265,10 @@ ResultOrError<Ref<SharedTextureMemory>> SharedTextureMemory::Create(
 
     VkFormat vkFormat = VulkanImageFormat(device, properties.format);
 
-    // Usage flags to create the image with.
+    // Usage and create flags to create the image with.
     VkImageUsageFlags vkUsageFlags = VulkanImageUsage(device, properties.usage, *internalFormat);
+    VkImageCreateFlags vkCreateFlags =
+        VulkanImageCreateFlags(device, properties.usage, *internalFormat, /*sampleCount=*/1);
 
     // Number of memory planes in the image which will be queried from the DRM modifier.
     uint32_t memoryPlaneCount;
@@ -310,7 +326,7 @@ ResultOrError<Ref<SharedTextureMemory>> SharedTextureMemory::Create(
         imageFormatInfo.type = VK_IMAGE_TYPE_2D;
         imageFormatInfo.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
         imageFormatInfo.usage = vkUsageFlags;
-        imageFormatInfo.flags = 0;
+        imageFormatInfo.flags = vkCreateFlags;
 
         VkPhysicalDeviceImageDrmFormatModifierInfoEXT drmModifierInfo = {};
         drmModifierInfo.sType =
@@ -575,8 +591,10 @@ ResultOrError<Ref<SharedTextureMemory>> SharedTextureMemory::Create(
     // Reflect properties to reify them.
     sharedTextureMemory->APIGetProperties(&properties);
 
-    // Compute the Vulkan usage flags to create the image with.
+    // Compute the Vulkan usage and create flags to create the image with.
     VkImageUsageFlags vkUsageFlags = VulkanImageUsage(device, properties.usage, *internalFormat);
+    VkImageCreateFlags vkCreateFlags =
+        VulkanImageCreateFlags(device, properties.usage, *internalFormat, /*sampleCount=*/1);
 
     const auto& compatibleViewFormats = device->GetCompatibleViewFormats(*internalFormat);
 
@@ -597,7 +615,7 @@ ResultOrError<Ref<SharedTextureMemory>> SharedTextureMemory::Create(
         imageFormatInfo.type = VK_IMAGE_TYPE_2D;
         imageFormatInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
         imageFormatInfo.usage = vkUsageFlags;
-        imageFormatInfo.flags = 0;
+        imageFormatInfo.flags = vkCreateFlags;
 
         if (!usesExternalFormat) {
             constexpr wgpu::TextureUsage kUsageRequiringView =

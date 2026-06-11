@@ -30,9 +30,12 @@
 
 #include <openssl/aead.h>
 #include <openssl/base64.h>
+#include <openssl/bytestring.h>
+#include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/hpke.h>
 #include <openssl/rand.h>
+#include <openssl/sha2.h>
 #include <openssl/span.h>
 #include <openssl/ssl.h>
 
@@ -556,6 +559,8 @@ const Flag<TestConfig> *FindFlag(const char *name) {
         BoolFlag("-fips-202205", &TestConfig::fips_202205),
         BoolFlag("-wpa-202304", &TestConfig::wpa_202304),
         BoolFlag("-cnsa-202407", &TestConfig::cnsa_202407),
+        BoolFlag("-cnsa1-202603", &TestConfig::cnsa1_202603),
+        BoolFlag("-cnsa2-202603", &TestConfig::cnsa2_202603),
         SetValueFlag("-expect-peer-match-trust-anchor",
                      &TestConfig::expect_peer_match_trust_anchor, true),
         SetValueFlag("-expect-no-peer-match-trust-anchor",
@@ -577,6 +582,8 @@ const Flag<TestConfig> *FindFlag(const char *name) {
                           CredentialConfigType::kSPAKE2PlusV1),
         NewCredentialFlag("-new-psk-credential",
                           CredentialConfigType::kPreSharedKey),
+        NewCredentialFlag("-new-rpk-credential",
+                          CredentialConfigType::kRawPublicKey),
         CredentialFlagWithDefault(
             StringFlag("-cert-file", &TestConfig::cert_file),
             StringFlag("-cert-file", &CredentialConfig::cert_file)),
@@ -629,8 +636,12 @@ const Flag<TestConfig> *FindFlag(const char *name) {
         BoolFlag("-no-server-name-ack", &TestConfig::no_server_name_ack),
         IntVectorFlag("-accepted-peer-cert-types",
                       &TestConfig::accepted_peer_cert_types),
-        OptionalIntFlag("-expect-client-certificate-type",
-                        &TestConfig::expect_client_certificate_type),
+        IntVectorFlag("-available-client-cert-types",
+                      &TestConfig::available_client_cert_types),
+        OptionalIntFlag("-expect-peer-certificate-type",
+                        &TestConfig::expect_peer_certificate_type),
+        Base64Flag("-expect-peer-rpk-sha256",
+                   &TestConfig::expect_peer_rpk_sha256),
     };
     std::sort(ret.begin(), ret.end(), FlagNameComparator{});
     return ret;
@@ -1458,6 +1469,16 @@ static const SSL_TICKET_AEAD_METHOD g_async_ticket_aead_method = {
 
 static bssl::UniquePtr<SSL_CREDENTIAL> CredentialFromConfig(
     const TestConfig &config, const CredentialConfig &cred_config, int number) {
+  bssl::UniquePtr<EVP_PKEY> pkey;
+  if (!cred_config.key_file.empty()) {
+    pkey = LoadPrivateKey(cred_config.key_file.c_str());
+    if (pkey == nullptr) {
+      return nullptr;
+    }
+  }
+  auto info = std::make_unique<CredentialInfo>();
+  info->number = number;
+
   bssl::UniquePtr<SSL_CREDENTIAL> cred;
   switch (cred_config.type) {
     case CredentialConfigType::kX509:
@@ -1509,13 +1530,22 @@ static bssl::UniquePtr<SSL_CREDENTIAL> CredentialFromConfig(
           cred_config.psk_identity.data(), cred_config.psk_identity.size(),
           cred_config.psk_hash, cred_config.psk_context.data(),
           cred_config.psk_context.size()));
+      break;
+    case CredentialConfigType::kRawPublicKey: {
+      assert(pkey != nullptr);
+      if (config.async || config.handshake_hints) {
+        info->private_key = UpRef(pkey);
+        cred.reset(SSL_CREDENTIAL_new_raw_public_key_custom(
+            pkey.get(), &g_async_private_key_method));
+      } else {
+        cred.reset(SSL_CREDENTIAL_new_raw_public_key(pkey.get()));
+      }
+      break;
+    }
   }
   if (cred == nullptr) {
     return nullptr;
   }
-
-  auto info = std::make_unique<CredentialInfo>();
-  info->number = number;
 
   if (!cred_config.cert_file.empty()) {
     bssl::UniquePtr<X509> x509;
@@ -1544,14 +1574,10 @@ static bssl::UniquePtr<SSL_CREDENTIAL> CredentialFromConfig(
     }
   }
 
-  if (!cred_config.key_file.empty()) {
-    bssl::UniquePtr<EVP_PKEY> pkey =
-        LoadPrivateKey(cred_config.key_file.c_str());
-    if (pkey == nullptr) {
-      return nullptr;
-    }
+  if (pkey != nullptr &&
+      cred_config.type != CredentialConfigType::kRawPublicKey) {
     if (config.async || config.handshake_hints) {
-      info->private_key = std::move(pkey);
+      info->private_key = UpRef(pkey);
       if (!SSL_CREDENTIAL_set_private_key_method(cred.get(),
                                                  &g_async_private_key_method)) {
         return nullptr;
@@ -2001,7 +2027,7 @@ bssl::UniquePtr<SSL_CTX> TestConfig::SetupCtx(SSL_CTX *old_ctx) const {
     return nullptr;
   }
 
-  SSL_CTX_set0_buffer_pool(ssl_ctx.get(), BufferPool());
+  SSL_CTX_set1_buffer_pool(ssl_ctx.get(), BufferPool());
 
   std::string cipher_list = "ALL";
   // Explicitly add deprecated ciphers that are otherwise not included.
@@ -2277,6 +2303,30 @@ static ssl_verify_result_t CustomVerifyCallback(SSL *ssl, uint8_t *out_alert) {
   return ssl_verify_ok;
 }
 
+static ssl_verify_result_t VerifyRawPublicKeyCallback(SSL *ssl,
+                                                      uint8_t *out_alert) {
+  const TestConfig *config = GetTestConfig(ssl);
+  const EVP_PKEY *peer_rpk = SSL_get0_peer_rpk(ssl);
+  if (peer_rpk == nullptr) {
+    fprintf(stderr, "Expected peer RPK but found none.\n");
+    return ssl_verify_invalid;
+  }
+  ScopedCBB spki_cbb;
+  uint8_t peer_rpk_sha256[SHA256_DIGEST_LENGTH];
+  if (!CBB_init(spki_cbb.get(), 0) ||
+      !EVP_marshal_public_key(spki_cbb.get(), peer_rpk) ||
+      !SHA256(CBB_data(spki_cbb.get()), CBB_len(spki_cbb.get()),
+              peer_rpk_sha256)) {
+    fprintf(stderr, "Error computing sha256 hash of peer RPK.\n");
+    return ssl_verify_invalid;
+  }
+  if (Span(peer_rpk_sha256) != Span(config->expect_peer_rpk_sha256)) {
+    fprintf(stderr, "sha256 hash of peer RPK does not match expectation.\n");
+    return ssl_verify_invalid;
+  }
+  return ssl_verify_ok;
+}
+
 static int CertCallback(SSL *ssl, void *arg) {
   const TestConfig *config = GetTestConfig(ssl);
 
@@ -2339,7 +2389,16 @@ bssl::UniquePtr<SSL> TestConfig::NewSSL(
   if (verify_peer) {
     mode = SSL_VERIFY_PEER;
   }
-  if (use_custom_verify_callback) {
+  if (!expect_peer_rpk_sha256.empty()) {
+    if (expect_peer_rpk_sha256.size() != SHA256_DIGEST_LENGTH) {
+      fprintf(stderr,
+              "Invalid -expect-peer-rpk-sha256 length: %d (should be %d).\n",
+              static_cast<int>(expect_peer_rpk_sha256.size()),
+              SHA256_DIGEST_LENGTH);
+      return nullptr;
+    }
+    SSL_set_custom_verify(ssl.get(), mode, VerifyRawPublicKeyCallback);
+  } else if (use_custom_verify_callback) {
     SSL_set_custom_verify(ssl.get(), mode, CustomVerifyCallback);
   } else if (mode != SSL_VERIFY_NONE) {
     SSL_set_verify(ssl.get(), mode, nullptr);
@@ -2379,27 +2438,6 @@ bssl::UniquePtr<SSL> TestConfig::NewSSL(
   }
   if (enable_ech_grease) {
     SSL_set_enable_ech_grease(ssl.get(), 1);
-  }
-  if (static_cast<int>(fips_202205) + static_cast<int>(wpa_202304) +
-          static_cast<int>(cnsa_202407) >
-      1) {
-    fprintf(stderr, "Multiple policy options given\n");
-    return nullptr;
-  }
-  if (fips_202205 && !SSL_set_compliance_policy(
-                         ssl.get(), ssl_compliance_policy_fips_202205)) {
-    fprintf(stderr, "SSL_set_compliance_policy failed\n");
-    return nullptr;
-  }
-  if (wpa_202304 && !SSL_set_compliance_policy(
-                        ssl.get(), ssl_compliance_policy_wpa3_192_202304)) {
-    fprintf(stderr, "SSL_set_compliance_policy failed\n");
-    return nullptr;
-  }
-  if (cnsa_202407 && !SSL_set_compliance_policy(
-                         ssl.get(), ssl_compliance_policy_cnsa_202407)) {
-    fprintf(stderr, "SSL_set_compliance_policy failed\n");
-    return nullptr;
   }
   if (!ech_config_list.empty() &&
       !SSL_set1_ech_config_list(ssl.get(), ech_config_list.data(),
@@ -2582,6 +2620,12 @@ bssl::UniquePtr<SSL> TestConfig::NewSSL(
                                          accepted_peer_cert_types.size())) {
     return nullptr;
   }
+  if (!available_client_cert_types.empty() &&
+      !SSL_set1_available_client_cert_types(
+          ssl.get(), available_client_cert_types.data(),
+          available_client_cert_types.size())) {
+    return nullptr;
+  }
 
   if (session != nullptr) {
     if (!is_server) {
@@ -2604,5 +2648,31 @@ bssl::UniquePtr<SSL> TestConfig::NewSSL(
     return nullptr;
   }
 
+  // The compliance policy must be the last thing configured to have defined
+  // behavior.
+  struct {
+    const bool *setting;
+    ssl_compliance_policy_t policy;
+  } compliance_options[] = {
+      {&fips_202205, ssl_compliance_policy_fips_202205},
+      {&wpa_202304, ssl_compliance_policy_wpa3_192_202304},
+      {&cnsa_202407, ssl_compliance_policy_cnsa_202407},
+      {&cnsa1_202603, ssl_compliance_policy_cnsa1_202603},
+      {&cnsa2_202603, ssl_compliance_policy_cnsa2_202603},
+  };
+  bool set_compliance_option = false;
+  for (const auto &option : compliance_options) {
+    if (*option.setting) {
+      if (set_compliance_option) {
+        fprintf(stderr, "Multiple policy options given\n");
+        return nullptr;
+      }
+      if (!SSL_set_compliance_policy(ssl.get(), option.policy)) {
+        fprintf(stderr, "SSL_set_compliance_policy failed\n");
+        return nullptr;
+      }
+      set_compliance_option = true;
+    }
+  }
   return ssl;
 }

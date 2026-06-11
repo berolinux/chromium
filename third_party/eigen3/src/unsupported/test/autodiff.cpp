@@ -6,6 +6,7 @@
 // This Source Code Form is subject to the terms of the Mozilla
 // Public License v. 2.0. If a copy of the MPL was not distributed
 // with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
 
 #include "main.h"
 #include <unsupported/Eigen/AutoDiff>
@@ -91,7 +92,6 @@ struct TestFunc1 {
   }
 };
 
-/* Test functor for the C++11 features. */
 template <typename Scalar>
 struct integratorFunctor {
   typedef Matrix<Scalar, 2, 1> InputType;

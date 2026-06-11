@@ -17,7 +17,6 @@
 #include <cstring>
 
 #include "litert/c/internal/litert_accelerator_def.h"
-#include "litert/c/internal/litert_delegate_wrapper.h"
 #include "litert/c/internal/litert_runtime_context.h"
 #include "litert/c/litert_common.h"
 #include "litert/c/options/litert_cpu_options.h"

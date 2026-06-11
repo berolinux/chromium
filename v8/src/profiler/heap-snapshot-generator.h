@@ -342,13 +342,16 @@ class HeapObjectsMap {
 
   Heap* heap() const { return heap_; }
 
-  SnapshotObjectId FindEntry(Address addr);
+  V8_EXPORT_PRIVATE SnapshotObjectId FindEntry(Address addr);
   SnapshotObjectId FindOrAddEntry(
       Address addr, unsigned int size,
       MarkEntryAccessed accessed = MarkEntryAccessed::kYes,
       IsNativeObject is_native_object = IsNativeObject::kNo);
   SnapshotObjectId FindMergedNativeEntry(NativeObject addr);
   void AddMergedNativeEntry(NativeObject addr, Address canonical_addr);
+  V8_EXPORT_PRIVATE bool ContainsEntryWithIdForTesting(
+      SnapshotObjectId id) const;
+
   bool MoveObject(Address from, Address to, int size);
   void UpdateObjectSize(Address addr, int size);
   SnapshotObjectId last_assigned_id() const {
@@ -377,6 +380,10 @@ class HeapObjectsMap {
 
   void UpdateHeapObjectsMap();
   void RemoveDeadEntries();
+#ifdef DEBUG
+  // Verifies that no entries have their accessed flag set.
+  void CheckEntriesNotAccessed();
+#endif
 
  private:
   struct EntryInfo {
@@ -602,7 +609,6 @@ class V8_EXPORT_PRIVATE V8HeapExplorer : public HeapEntriesAllocator {
       Tagged<Object> child, const char* name_format_string = nullptr,
       int field_offset = -1);
 
-  void SetUserGlobalReference(Tagged<Object> user_global);
   void SetRootGcRootsReference();
   void SetGcRootsReference(Root root);
   void SetGcSubrootReference(Root root, const char* description, bool is_weak,
@@ -817,7 +823,6 @@ class HeapSnapshotJSONSerializer {
   void SerializeTraceNode(AllocationTraceNode* node);
   void SerializeTraceNodeInfos();
   void SerializeSamples();
-  void SerializeString(const unsigned char* s);
   void SerializeStrings();
   void SerializeLocation(const EntrySourceLocation& location);
   void SerializeLocations();

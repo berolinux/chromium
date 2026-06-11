@@ -41,6 +41,7 @@
 #include "extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h"
 #include "extensions/browser/api/web_request/web_request_proxying_websocket.h"
 #include "extensions/browser/api/web_request/web_request_proxying_webtransport.h"
+#include "extensions/browser/bad_message.h"
 #include "extensions/browser/browser_frame_context_data.h"
 #include "extensions/browser/browser_process_context_data.h"
 #include "extensions/browser/event_router.h"
@@ -280,15 +281,18 @@ void WebRequestAPI::ProxySet::RemoveProxy(Proxy* proxy) {
   proxies_.erase(proxy_it);
 }
 
-void WebRequestAPI::ProxySet::AssociateProxyWithRequestId(
+bool WebRequestAPI::ProxySet::AssociateProxyWithRequestId(
     Proxy* proxy,
     const content::GlobalRequestID& id) {
   DCHECK(proxy);
   DCHECK(proxies_.count(proxy));
   DCHECK(id.request_id);
   auto result = request_id_to_proxy_map_.emplace(id, proxy);
-  DCHECK(result.second) << "Unexpected request ID collision.";
+  if (!result.second) {
+    return false;
+  }
   proxy_to_request_id_map_[proxy].insert(id);
+  return true;
 }
 
 void WebRequestAPI::ProxySet::DisassociateProxyWithRequestId(
@@ -464,6 +468,20 @@ void WebRequestAPI::OnListenerAdded(const EventListenerInfo& details) {
   std::string sub_event_name = details.event_name;
   auto* process = content::RenderProcessHost::FromID(details.render_process_id);
 
+  // Active webRequest listeners owned by an extension must only be registered
+  // by processes authorized to host that extension.
+  // `AddFilteredListenerForMainThread` also accepts registrations from web
+  // processes that have executed content or user scripts for the extension, so
+  // enforce the stronger `ProcessMap` check here. Lazy listeners are exempt
+  // since they are not bound to a specific process. See crbug.com/513321171.
+  if (extension && !details.is_lazy && process &&
+      !ProcessMap::Get(details.browser_context)
+           ->Contains(extension->id(), process->GetID())) {
+    bad_message::ReceivedBadMessage(
+        process, bad_message::WRA_INVALID_EXTENSION_ID_FOR_PROCESS);
+    return;
+  }
+
   if (extra_info_spec & ExtraInfoSpec::SECURITY_INFO) {
     // Security info should not be available in Chrome Apps and
     // non-controlled frame, non-extension contexts.
@@ -621,7 +639,8 @@ void WebRequestAPI::OnListenerRemoved(const EventListenerInfo& details) {
         &WebRequestAPI::UpdateActiveListener, weak_factory_.GetWeakPtr(),
         base::UnsafeDanglingUntriaged(details.browser_context.get()),
         update_type, details.extension_id, sub_event_name,
-        details.worker_thread_id, details.service_worker_version_id);
+        details.render_process_id, details.worker_thread_id,
+        details.service_worker_version_id);
   }
 
   if (ExtensionRegistry::Get(details.browser_context)
@@ -1071,6 +1090,7 @@ void WebRequestAPI::UpdateActiveListener(
     WebRequestEventRouter::ListenerUpdateType update_type,
     const ExtensionId& extension_id,
     const std::string& sub_event_name,
+    content::ChildProcessId render_process_id,
     int worker_thread_id,
     int64_t service_worker_version_id) {
   if (!ExtensionsBrowserClient::Get()->IsValidContext(browser_context_id)) {
@@ -1081,8 +1101,8 @@ void WebRequestAPI::UpdateActiveListener(
       reinterpret_cast<content::BrowserContext*>(browser_context_id);
   WebRequestEventRouter::Get(browser_context)
       ->UpdateActiveListener(browser_context, update_type, extension_id,
-                             sub_event_name, worker_thread_id,
-                             service_worker_version_id);
+                             sub_event_name, render_process_id,
+                             worker_thread_id, service_worker_version_id);
 }
 
 void WebRequestAPI::RemoveLazyListener(content::BrowserContext* browser_context,

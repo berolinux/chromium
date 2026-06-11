@@ -45,8 +45,8 @@ litert_dynamic_lib(
         "notap",
     ],
     target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:android": [],
+        "//litert:linux": [],
+        "//litert:android": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     ungrte = True,
@@ -54,6 +54,7 @@ litert_dynamic_lib(
         "//ci/tools/python/wheel:__subpackages__",
         "//litert:__subpackages__",
         "//platforms/darwinn/tests/sdk_3p/litert_tools:__subpackages__",
+        "//research/drishti/benchmarking:__subpackages__",
         "//third_party/darwinn/litert:__subpackages__",
     ],
     deps = [
@@ -62,18 +63,24 @@ litert_dynamic_lib(
         "//litert/c:litert_op_options",
         "//litert/c:litert_runtime_c_api_shared_lib",
         "//litert/c/internal:litert_logging",
+        "//litert/c/internal:litert_logging_helper",
         "//litert/c/options:litert_google_tensor_options",
         "//litert/cc:litert_buffer_ref",
+        "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
         "//litert/cc/dynamic_runtime:litert_extended_model",
-        "//litert/cc/dynamic_runtime:litert_opaque_options",
-        "//litert/cc/dynamic_runtime:litert_options",
+        "//litert/cc/internal:litert_context_wrapper",
+        "//litert/cc/internal:litert_handle",
+        "//litert/cc/internal:litert_opaque_options_wrapper",
+        "//litert/cc/internal:litert_options_wrapper",
         "//litert/cc/options:litert_google_tensor_options",
         "//litert/vendors/google_tensor:adapter",
         "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/strings:string_view",
+        "@com_google_protobuf//:protobuf",
+        "@com_googlesource_code_re2//:re2",
     ],
 )
 
@@ -88,7 +95,7 @@ cc_test(
         "//litert/test:tflite_test_data",
     ],
     linkopts = select({
-        "@org_tensorflow//tensorflow:android": [],
+        "//litert:android": [],
         "//conditions:default": [
             make_rpaths([
                 "//litert/c:litert_runtime_c_api_so",
@@ -109,13 +116,15 @@ cc_test(
     ],
     # This test can only be run on Android and Linux.
     target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:android": [],
+        "//litert:linux": [],
+        "//litert:android": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
         ":compiler_plugin",  # buildcleaner: keep
+        ":google_tensor_options_cc_proto",
         "//litert/c:litert_common",
+        "//litert/c/internal:litert_compiler_context_testonly",
         "//litert/c/options:litert_google_tensor_options",
         "//litert/cc:litert_api_with_dynamic_runtime",
         "//litert/test:common",

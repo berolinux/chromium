@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/Toggles.h"
 
 #include <array>
@@ -402,13 +407,12 @@ static constexpr ToggleEnumAndInfoList kToggleNameAndInfoList = {{
     {Toggle::MetalPolyfillTanhF16,
      {"metal_polyfill_tanh_f16", "Polyfill tanh with an f16 value for MSL.",
       "https://crbug.com/42251267", ToggleStage::Device}},
-    {Toggle::VulkanPolyfillF32Negation,
-     {"spirv_polyfill_f32_negation",
-      "Polyfill f32 negation with bit manipulation in SPIR-V writer.",
+    {Toggle::VulkanPolyfillFloatNegation,
+     {"spirv_polyfill_float_negation", "Polyfill f32 and f16 negation.",
       "https://crbug.com/448294721", ToggleStage::Device}},
-    {Toggle::VulkanPolyfillF32Abs,
-     {"spirv_polyfill_f32_abs", "Polyfill f32 abs with bit manipulation in SPIR-V writer.",
-      "https://crbug.com/448294721", ToggleStage::Device}},
+    {Toggle::VulkanPolyfillFloatAbs,
+     {"spirv_polyfill_float_abs", "Polyfill f32 and f16 abs.", "https://crbug.com/448294721",
+      ToggleStage::Device}},
     {Toggle::MetalFillEmptyOcclusionQueriesWithZero,
      {"metal_fill_empty_occlusion_queries_with_zero",
       "Apple GPUs leave stale results in the visibility result buffer instead of writing zero if "
@@ -532,7 +536,7 @@ static constexpr ToggleEnumAndInfoList kToggleNameAndInfoList = {{
     {Toggle::VulkanClearGen12TextureWithCCSAmbiguateOnCreation,
      {"vulkan_clear_gen12_texture_with_ccs_ambiguate_on_creation",
       "Clears some R8-like textures to full 0 bits as soon as they are created. This Toggle is "
-      "enabled on Intel Gen12 GPUs due to a mesa driver issue.",
+      "enabled on Intel Gen12 GPUs due to a Mesa driver issue.",
       "https://crbug.com/chromium/1361662", ToggleStage::Device}},
     {Toggle::D3D12UseRootSignatureVersion1_1,
      {"d3d12_use_root_signature_version_1_1",
@@ -633,8 +637,13 @@ static constexpr ToggleEnumAndInfoList kToggleNameAndInfoList = {{
       "https://crbug.com/dawn/2502", ToggleStage::Device}},
     {Toggle::VulkanSampleCompareDepthCubeArrayWorkaround,
      {"vulkan_sample_compare_depth_cube_array_workaround",
-      "Polyfill specific case of TextureSampleCompare(Level) with workaround.",
+      "Polyfill specific case of textureSampleCompare(Level) with workaround.",
       "https://crbug.com/465179684", ToggleStage::Device}},
+    {Toggle::VulkanSampleCompare2DWorkaround,
+     {"vulkan_sample_compare_2d_workaround",
+      "Polyfill specific case of textureSampleCompare(Level) with bilinear interpolation of "
+      "textureGatherCompare.",
+      "https://crbug.com/469328925", ToggleStage::Device}},
     {Toggle::MetalDisableModuleConstantF16,
      {"metal_disable_module_constant_f16",
       "Disable module constant hoisting for values that contain f16 types.",
@@ -788,6 +797,11 @@ static constexpr ToggleEnumAndInfoList kToggleNameAndInfoList = {{
       "WaitFor* functions are thread-safe and can be called without the device-lock if implicit "
       "synchronization is enabled.",
       "https://crbug.com/412761228", ToggleStage::Device}},
+    {Toggle::SpontaneousQueueEvents,
+     {"spontaneous_queue_events",
+      "Queue events spontaneously complete, either via a dedicated Dawn owned thread, or backend "
+      "specific implementations.",
+      "https://crbug.com/412761228", ToggleStage::Device}},
     {Toggle::NoWorkaroundSampleMaskBecomesZeroForAllButLastColorTarget,
      {"no_workaround_sample_mask_becomes_zero_for_all_but_last_color_target",
       "MacOS 12.0+ Intel has a bug where the sample mask is only applied for the last color "
@@ -873,14 +887,14 @@ static constexpr ToggleEnumAndInfoList kToggleNameAndInfoList = {{
 }  // anonymous namespace
 
 void TogglesSet::Set(Toggle toggle, bool enabled) {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
-    const uint32_t toggleIndex = uint32_t(toggle);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
+    const uint32_t toggleIndex = static_cast<uint32_t>(toggle);
     bitset.set(toggleIndex, enabled);
 }
 
 bool TogglesSet::Has(Toggle toggle) const {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
-    const uint32_t toggleIndex = uint32_t(toggle);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
+    const uint32_t toggleIndex = static_cast<uint32_t>(toggle);
     return bitset.test(toggleIndex);
 }
 
@@ -928,7 +942,7 @@ TogglesState TogglesState::CreateFromTogglesDescriptor(const DawnTogglesDescript
 }
 
 TogglesState& TogglesState::InheritFrom(const TogglesState& inheritedToggles) {
-    DAWN_ASSERT(inheritedToggles.GetStage() < mStage);
+    DAWN_CHECK(inheritedToggles.GetStage() < mStage);
 
     // Do inheritance. All toggles that are force-set in the inherited toggles states would
     // be force-set in the result toggles state, and all toggles that are set in the inherited
@@ -936,7 +950,7 @@ TogglesState& TogglesState::InheritFrom(const TogglesState& inheritedToggles) {
     // state.
     for (uint32_t i : inheritedToggles.mTogglesSet) {
         const Toggle& toggle = static_cast<Toggle>(i);
-        DAWN_ASSERT(TogglesInfo::GetToggleInfo(toggle)->stage < mStage);
+        DAWN_CHECK(TogglesInfo::GetToggleInfo(toggle)->stage < mStage);
         bool isEnabled = inheritedToggles.mEnabledToggles.Has(toggle);
         bool isForced = inheritedToggles.mForcedToggles.Has(toggle);
         // Only inherit a toggle if it is not set by user requirement or is forced in earlier stage.
@@ -953,8 +967,8 @@ TogglesState& TogglesState::InheritFrom(const TogglesState& inheritedToggles) {
 
 // Set a toggle to given state, if the toggle has not been already set. Do nothing otherwise.
 void TogglesState::Default(Toggle toggle, bool enabled) {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
-    DAWN_ASSERT(TogglesInfo::GetToggleInfo(toggle)->stage == mStage);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
+    DAWN_CHECK(TogglesInfo::GetToggleInfo(toggle)->stage == mStage);
     if (IsSet(toggle)) {
         return;
     }
@@ -963,10 +977,10 @@ void TogglesState::Default(Toggle toggle, bool enabled) {
 }
 
 void TogglesState::ForceSet(Toggle toggle, bool enabled) {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
-    DAWN_ASSERT(TogglesInfo::GetToggleInfo(toggle)->stage == mStage);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
+    DAWN_CHECK(TogglesInfo::GetToggleInfo(toggle)->stage == mStage);
     // Make sure that each toggle is force-set at most once.
-    DAWN_ASSERT(!mForcedToggles.Has(toggle));
+    DAWN_CHECK(!mForcedToggles.Has(toggle));
     if (mTogglesSet.Has(toggle) && mEnabledToggles.Has(toggle) != enabled) {
         dawn::WarningLog() << "Forcing toggle \"" << ToggleEnumToName(toggle) << "\" to " << enabled
                            << " when it was " << !enabled;
@@ -977,7 +991,7 @@ void TogglesState::ForceSet(Toggle toggle, bool enabled) {
 }
 
 TogglesState& TogglesState::SetForTesting(Toggle toggle, bool enabled, bool forced) {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
     mTogglesSet.Set(toggle, true);
     mEnabledToggles.Set(toggle, enabled);
     mForcedToggles.Set(toggle, forced);
@@ -987,14 +1001,14 @@ TogglesState& TogglesState::SetForTesting(Toggle toggle, bool enabled, bool forc
 
 bool TogglesState::IsSet(Toggle toggle) const {
     // Ensure that the toggle never used earlier than its stage.
-    DAWN_ASSERT(TogglesInfo::GetToggleInfo(toggle)->stage <= mStage);
+    DAWN_CHECK(TogglesInfo::GetToggleInfo(toggle)->stage <= mStage);
     return mTogglesSet.Has(toggle);
 }
 
 // Return true if the toggle is provided in enable list, and false otherwise.
 bool TogglesState::IsEnabled(Toggle toggle) const {
     // Ensure that the toggle never used earlier than its stage.
-    DAWN_ASSERT(TogglesInfo::GetToggleInfo(toggle)->stage <= mStage);
+    DAWN_CHECK(TogglesInfo::GetToggleInfo(toggle)->stage <= mStage);
     return mEnabledToggles.Has(toggle);
 }
 
@@ -1009,7 +1023,7 @@ std::vector<const char*> TogglesState::GetEnabledToggleNames() const {
     for (uint32_t i : mEnabledToggles) {
         const Toggle& toggle = static_cast<Toggle>(i);
         // All enabled toggles must be provided.
-        DAWN_ASSERT(mTogglesSet.Has(toggle));
+        DAWN_CHECK(mTogglesSet.Has(toggle));
         const char* toggleName = ToggleEnumToName(toggle);
         enabledTogglesName[index] = toggleName;
         ++index;
@@ -1045,11 +1059,11 @@ void StreamIn(stream::Sink* s, const TogglesState& togglesState) {
 }
 
 const char* ToggleEnumToName(Toggle toggle) {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
 
     const ToggleEnumAndInfo& toggleNameAndInfo =
         kToggleNameAndInfoList[static_cast<size_t>(toggle)];
-    DAWN_ASSERT(toggleNameAndInfo.toggle == toggle);
+    DAWN_CHECK(toggleNameAndInfo.toggle == toggle);
     return toggleNameAndInfo.info.name;
 }
 
@@ -1069,7 +1083,7 @@ TogglesInfo::TogglesInfo() = default;
 TogglesInfo::~TogglesInfo() = default;
 
 const ToggleInfo* TogglesInfo::GetToggleInfo(const char* toggleName) {
-    DAWN_ASSERT(toggleName);
+    DAWN_CHECK(toggleName);
 
     EnsureToggleNameToEnumMapInitialized();
 
@@ -1081,13 +1095,13 @@ const ToggleInfo* TogglesInfo::GetToggleInfo(const char* toggleName) {
 }
 
 const ToggleInfo* TogglesInfo::GetToggleInfo(Toggle toggle) {
-    DAWN_ASSERT(toggle != Toggle::InvalidEnum);
+    DAWN_CHECK(toggle != Toggle::InvalidEnum);
 
     return &kToggleNameAndInfoList[static_cast<size_t>(toggle)].info;
 }
 
 Toggle TogglesInfo::ToggleNameToEnum(const char* toggleName) {
-    DAWN_ASSERT(toggleName);
+    DAWN_CHECK(toggleName);
 
     EnsureToggleNameToEnumMapInitialized();
 

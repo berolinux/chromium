@@ -147,7 +147,12 @@ set(LITERT_C_HEADERS
 )
 
 # Logging library (shared between core and C API)
-add_library(litert_logging STATIC internal/litert_logging.cc)
+add_library(litert_logging
+    STATIC
+        internal/litert_logging.cc
+        internal/litert_logging_helper.cc
+        internal/litert_logging_helper_with_runtime_context.cc
+)
 
 target_include_directories(litert_logging
     PUBLIC
@@ -277,6 +282,11 @@ set(_litert_runtime_c_api_public_deps
 set(_litert_runtime_c_api_private_archives
     litert_c_api
     litert_runtime
+    # Public C++ headers inline the default builtin-runtime path, for example,
+    # it references kLiteRtRuntimeBuiltin from litert_cc_internal. Keep that
+    # archive in the shared runtime so downstream users linking libLiteRt.so
+    # can resolve the symbol without also linking litert_cc_internal.a.
+    litert_cc_internal
     tensorflow-lite
     Threads::Threads
 )

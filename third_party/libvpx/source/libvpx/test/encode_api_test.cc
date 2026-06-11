@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <cmath>
 #include <cassert>
 #include <climits>
 #include <cstdint>
@@ -30,6 +31,11 @@
 #include "vpx/vpx_codec.h"
 #include "vpx/vpx_encoder.h"
 #include "vpx/vpx_image.h"
+
+#if CONFIG_VP9_ENCODER
+#include "vp9/encoder/vp9_encoder.h"
+#include "vp9/encoder/vp9_firstpass_stats.h"
+#endif
 
 namespace {
 
@@ -400,6 +406,42 @@ TEST(EncodeAPI, RandomPixelsVp8) {
   video.Begin();
   ASSERT_EQ(vpx_codec_encode(&enc, video.img(), video.pts(), video.duration(),
                              /*flags=*/0, VPX_DL_BEST_QUALITY),
+            VPX_CODEC_OK);
+
+  // Destroy libvpx encoder
+  vpx_codec_destroy(&enc);
+}
+
+// Large static_threshold: issue: 505902433.
+TEST(EncodeAPI, LargeStaticThresholdVp8) {
+  // Initialize libvpx encoder
+  vpx_codec_iface_t *const iface = vpx_codec_vp8_cx();
+  vpx_codec_enc_cfg_t cfg;
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+
+  cfg.rc_target_bitrate = 2000;
+  cfg.g_w = 1280;
+  cfg.g_h = 720;
+
+  vpx_codec_ctx_t enc;
+  ASSERT_EQ(vpx_codec_enc_init(&enc, iface, &cfg, 0), VPX_CODEC_OK);
+
+  ASSERT_EQ(vpx_codec_control(&enc, VP8E_SET_CPUUSED, -8), VPX_CODEC_OK);
+
+  // 131071 = 1024 << 7 - 1: max value for static_threshold.
+  ASSERT_EQ(vpx_codec_control(&enc, VP8E_SET_STATIC_THRESHOLD, 131072),
+            VPX_CODEC_INVALID_PARAM);
+
+  ASSERT_EQ(vpx_codec_control(&enc, VP8E_SET_STATIC_THRESHOLD, 131071),
+            VPX_CODEC_OK);
+
+  // Generate random frame data and encode
+  libvpx_test::RandomVideoSource video;
+  video.SetSize(cfg.g_w, cfg.g_h);
+  video.SetImageFormat(VPX_IMG_FMT_I420);
+  video.Begin();
+  ASSERT_EQ(vpx_codec_encode(&enc, video.img(), video.pts(), video.duration(),
+                             /*flags=*/0, VPX_DL_REALTIME),
             VPX_CODEC_OK);
 
   // Destroy libvpx encoder
@@ -881,6 +923,32 @@ TEST(EncodeAPI, OssFuzz471723682) {
   } while (video.img() != nullptr);
 
   ASSERT_EQ(vpx_codec_destroy(&enc), VPX_CODEC_OK);
+}
+
+TEST(EncodeAPI, Vp8TotalrateOverflow) {
+  vpx_codec_enc_cfg_t cfg;
+  vpx_codec_iface_t *const iface = vpx_codec_vp8_cx();
+
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+
+  cfg.g_w = 1156;
+  cfg.g_h = 700;
+  cfg.g_threads = 8;
+  cfg.g_pass = VPX_RC_ONE_PASS;
+
+  vpx_codec_ctx_t codec;
+  ASSERT_EQ(vpx_codec_enc_init(&codec, iface, &cfg, 0), VPX_CODEC_OK);
+
+  libvpx_test::ACMRandom rng;
+  vpx_image_t *const image =
+      CreateImage(VPX_BITS_8, VPX_IMG_FMT_I420, cfg.g_w, cfg.g_h, &rng);
+  ASSERT_NE(image, nullptr);
+
+  EXPECT_EQ(vpx_codec_encode(&codec, image, 0, 1, 0, VPX_DL_GOOD_QUALITY),
+            VPX_CODEC_OK);
+
+  vpx_img_free(image);
+  EXPECT_EQ(vpx_codec_destroy(&codec), VPX_CODEC_OK);
 }
 #endif  // CONFIG_VP8_ENCODER
 
@@ -2570,8 +2638,265 @@ TEST(EncodeAPI, Buganizer488585490CostTableOverflow) {
 
   ASSERT_EQ(vpx_codec_destroy(&enc), VPX_CODEC_OK);
 }
+
+void TestEncoderImageMismatch(bool use_highbitdepth) {
+  vpx_codec_iface_t *const iface = vpx_codec_vp9_cx();
+  vpx_codec_ctx_t enc;
+  vpx_codec_enc_cfg_t cfg;
+
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+
+  cfg.g_w = 180;
+  cfg.g_h = 68;
+  cfg.g_lag_in_frames = 0;
+
+  vpx_img_fmt_t img_fmt;
+  long flags = 0;
+
+  if (use_highbitdepth) {
+    cfg.g_profile = 2;
+    cfg.g_bit_depth = VPX_BITS_10;
+    flags = VPX_CODEC_USE_HIGHBITDEPTH;
+    img_fmt = VPX_IMG_FMT_I420;
+  } else {
+    cfg.g_profile = 0;
+    flags = 0;
+    img_fmt = VPX_IMG_FMT_I42016;
+  }
+
+  ASSERT_EQ(vpx_codec_enc_init(&enc, iface, &cfg, flags), VPX_CODEC_OK);
+
+  vpx_image_t *img = vpx_img_alloc(NULL, img_fmt, cfg.g_w, cfg.g_h, 1);
+  ASSERT_NE(img, nullptr);
+
+  ASSERT_EQ(vpx_codec_encode(&enc, img, 0, 1, 0, VPX_DL_REALTIME),
+            VPX_CODEC_INVALID_PARAM);
+
+  vpx_img_free(img);
+  ASSERT_EQ(vpx_codec_destroy(&enc), VPX_CODEC_OK);
+}
+
+TEST(EncodeAPI, HighbdEncoderI420ImageMismatch) {
+  TestEncoderImageMismatch(true);
+}
+
+TEST(EncodeAPI, NonHighbdEncoderI42016ImageMismatch) {
+  TestEncoderImageMismatch(false);
+}
 #endif
 
+TEST(EncodeAPI, SvcTestInvalidInputs) {
+  // Initialize libvpx encoder.
+  vpx_codec_iface_t *const iface = vpx_codec_vp9_cx();
+  vpx_codec_ctx_t enc;
+  vpx_codec_enc_cfg_t cfg;
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+  cfg.g_w = 1280;
+  cfg.g_h = 720;
+  cfg.g_profile = 0;
+  cfg.g_pass = VPX_RC_ONE_PASS;
+  cfg.g_timebase.num = 1;
+  cfg.g_timebase.den = 1000;
+  cfg.g_lag_in_frames = 0;
+  cfg.rc_max_quantizer = 58;
+  cfg.rc_min_quantizer = 2;
+  cfg.ss_number_layers = 2;
+  cfg.ts_number_layers = 2;
+  cfg.ts_periodicity = 2;
+  cfg.ts_layer_id[0] = 0;
+  cfg.ts_layer_id[1] = 1;
+  cfg.ts_rate_decimator[0] = 2;
+  cfg.ts_rate_decimator[1] = 1;
+  cfg.layer_target_bitrate[0] = 100;
+  cfg.layer_target_bitrate[1] = 200;
+  cfg.layer_target_bitrate[2] = 300;
+  cfg.layer_target_bitrate[3] = 400;
+  cfg.rc_target_bitrate = 700;
+  ASSERT_EQ(vpx_codec_enc_init(&enc, iface, &cfg, 0), VPX_CODEC_OK);
+  vpx_svc_extra_cfg_t svc_cfg = {};
+  svc_cfg.scaling_factor_num[0] = 1;
+  svc_cfg.scaling_factor_den[0] = 2;
+  svc_cfg.scaling_factor_num[1] = 1;
+  svc_cfg.scaling_factor_den[1] = 1;
+  for (unsigned int i = 0; i < cfg.ss_number_layers * cfg.ss_number_layers;
+       i++) {
+    svc_cfg.max_quantizers[i] = 56;
+    svc_cfg.min_quantizers[i] = 2;
+  }
+  ASSERT_EQ(vpx_codec_control(&enc, VP9E_SET_SVC, 1), VPX_CODEC_OK);
+  // Check for invalid quantizer inputs.
+  svc_cfg.min_quantizers[1] = 2;
+  svc_cfg.max_quantizers[1] = 65;
+  ASSERT_EQ(vpx_codec_control(&enc, VP9E_SET_SVC_PARAMETERS, &svc_cfg),
+            VPX_CODEC_INVALID_PARAM);
+  svc_cfg.min_quantizers[1] = 2;
+  svc_cfg.max_quantizers[1] = -1;
+  ASSERT_EQ(vpx_codec_control(&enc, VP9E_SET_SVC_PARAMETERS, &svc_cfg),
+            VPX_CODEC_INVALID_PARAM);
+  svc_cfg.min_quantizers[1] = 64;
+  svc_cfg.max_quantizers[1] = 56;
+  ASSERT_EQ(vpx_codec_control(&enc, VP9E_SET_SVC_PARAMETERS, &svc_cfg),
+            VPX_CODEC_INVALID_PARAM);
+  svc_cfg.min_quantizers[1] = -1;
+  svc_cfg.max_quantizers[1] = 56;
+  ASSERT_EQ(vpx_codec_control(&enc, VP9E_SET_SVC_PARAMETERS, &svc_cfg),
+            VPX_CODEC_INVALID_PARAM);
+
+  // Check for invalid duration input.
+  vpx_svc_ref_frame_config_t ref_frame_config = {};
+  for (unsigned int i = 0; i < cfg.ss_number_layers; i++) {
+    ref_frame_config.lst_fb_idx[i] = 0;
+    ref_frame_config.reference_last[i] = 1;
+    ref_frame_config.update_last[i] = 1;
+    ref_frame_config.duration[i] = 1000;
+  }
+  ref_frame_config.duration[0] = INT64_MAX;
+  ASSERT_EQ(
+      vpx_codec_control(&enc, VP9E_SET_SVC_REF_FRAME_CONFIG, &ref_frame_config),
+      VPX_CODEC_OK);
+  // Create input image.
+  vpx_image_t *const image =
+      CreateImage(VPX_BITS_8, VPX_IMG_FMT_I420, cfg.g_w, cfg.g_h);
+  ASSERT_NE(image, nullptr);
+  ASSERT_EQ(vpx_codec_encode(&enc, image, 0, 300, 0, VPX_DL_REALTIME),
+            VPX_CODEC_INVALID_PARAM);
+  vpx_img_free(image);
+  ASSERT_EQ(vpx_codec_destroy(&enc), VPX_CODEC_OK);
+}
+
+TEST(EncodeAPI, LargeDimensionsTokenAllocOverflow) {
+  // To trigger the signed integer overflow, we need:
+  // aligned_mb_rows * aligned_mb_cols * 772 > INT_MAX (2147483647)
+  // aligned_mb_rows * aligned_mb_cols > 2147483647 / 772 = 2781714.5
+  // For a square-ish frame, sqrt(2781714.5) is approx 1667.8.
+  // Since aligned dimensions are multiples of 4, we round up to 1668.
+  // 1668 * 1668 * 772 = 2147876928, which is > INT_MAX.
+  // To get aligned MBs of 1668, we need input MBs in range (1664, 1668].
+  // 1665 is chosen as the smallest integer in this range.
+  int64_t tokens = get_token_alloc(1665, 1665);
+  EXPECT_EQ(tokens, (int64_t)1668 * 1668 * (16 * 16 * 3 + 4));
+}
+
+// 4 spatial layers, 1 temporal, speed 1 and 0 for spatial_layer = 0, 1,
+// with different scale factors. Reproduces bug: 505665613.
+TEST(EncodeAPI, SvcIssue505665613) {
+  vpx_codec_ctx_t codec;
+  vpx_codec_enc_cfg_t cfg;
+  vpx_codec_iface_t *iface = vpx_codec_vp9_cx();
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+  cfg.g_w = 935;
+  cfg.g_h = 464;
+  cfg.g_profile = 0;
+  cfg.g_lag_in_frames = 0;
+  cfg.ss_number_layers = 4;
+  cfg.ts_number_layers = 1;
+  for (int i = 0; i < 4; ++i) {
+    cfg.layer_target_bitrate[i] = cfg.rc_target_bitrate / 4;
+  }
+  ASSERT_EQ(vpx_codec_enc_init(&codec, iface, &cfg, 0), VPX_CODEC_OK);
+  ASSERT_EQ(vpx_codec_control(&codec, VP9E_SET_SVC, 1), VPX_CODEC_OK);
+
+  vpx_svc_extra_cfg_t svc = {};
+  svc.max_quantizers[0] = 49;
+  svc.min_quantizers[0] = 5;
+  svc.scaling_factor_num[0] = 2;
+  svc.scaling_factor_den[0] = 12;
+  svc.speed_per_layer[0] = 1;
+  svc.loopfilter_ctrl[0] = 1;
+
+  svc.max_quantizers[1] = 46;
+  svc.min_quantizers[1] = 28;
+  svc.scaling_factor_num[1] = 9;
+  svc.scaling_factor_den[1] = 9;
+  svc.speed_per_layer[1] = 0;
+  svc.loopfilter_ctrl[1] = 0;
+
+  svc.max_quantizers[2] = 32;
+  svc.min_quantizers[2] = 0;
+  svc.scaling_factor_num[2] = 1;
+  svc.scaling_factor_den[2] = 4;
+  svc.speed_per_layer[2] = 4;
+  svc.loopfilter_ctrl[2] = 0;
+
+  svc.max_quantizers[3] = 38;
+  svc.min_quantizers[3] = 25;
+  svc.scaling_factor_num[3] = 7;
+  svc.scaling_factor_den[3] = 16;
+  svc.speed_per_layer[3] = 3;
+  svc.loopfilter_ctrl[3] = 0;
+
+  svc.temporal_layering_mode = VP9E_TEMPORAL_LAYERING_MODE_0212;
+  ASSERT_EQ(vpx_codec_control(&codec, VP9E_SET_SVC_PARAMETERS, &svc),
+            VPX_CODEC_OK);
+  vpx_image_t *img = vpx_img_alloc(nullptr, VPX_IMG_FMT_I420, 935, 464, 1);
+  ASSERT_NE(img, nullptr);
+  libvpx_test::ACMRandom rng(libvpx_test::ACMRandom::DeterministicSeed());
+  for (unsigned int i = 0; i < img->d_h; ++i) {
+    for (unsigned int j = 0; j < img->d_w; ++j) {
+      img->planes[0][i * img->stride[0] + j] = rng.Rand8();
+    }
+  }
+  const unsigned int uv_h =
+      (img->d_h + img->y_chroma_shift) >> img->y_chroma_shift;
+  const unsigned int uv_w =
+      (img->d_w + img->x_chroma_shift) >> img->x_chroma_shift;
+  for (unsigned int i = 0; i < uv_h; ++i) {
+    for (unsigned int j = 0; j < uv_w; ++j) {
+      img->planes[1][i * img->stride[1] + j] = rng.Rand8();
+      img->planes[2][i * img->stride[2] + j] = rng.Rand8();
+    }
+  }
+  // Encode.
+  ASSERT_EQ(vpx_codec_encode(&codec, img, 0, 1, 0, VPX_DL_REALTIME),
+            VPX_CODEC_OK);
+  vpx_img_free(img);
+  vpx_codec_destroy(&codec);
+}
+
+TEST(EncodeAPI, Vp9TargetLevelTinyResolution) {
+  vpx_codec_enc_cfg_t cfg;
+  vpx_codec_iface_t *const iface = vpx_codec_vp9_cx();
+
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+  cfg.g_w = 1;
+  cfg.g_h = 1;
+
+  vpx_codec_ctx_t codec;
+  ASSERT_EQ(vpx_codec_enc_init(&codec, iface, &cfg, 0), VPX_CODEC_OK);
+
+  EXPECT_EQ(vpx_codec_control_(&codec, VP9E_SET_TARGET_LEVEL, 40),
+            VPX_CODEC_OK);
+
+  EXPECT_EQ(vpx_codec_destroy(&codec), VPX_CODEC_OK);
+}
+
+#endif  // CONFIG_VP9_ENCODER
+
+#if CONFIG_VP9_ENCODER
+void VerifyVp9UnsafeCastEosCount(double count_value) {
+  vpx_codec_iface_t *const iface = vpx_codec_vp9_cx();
+  vpx_codec_enc_cfg_t cfg;
+  ASSERT_EQ(vpx_codec_enc_config_default(iface, &cfg, 0), VPX_CODEC_OK);
+  cfg.g_pass = VPX_RC_LAST_PASS;
+
+  // Two packets required: one frame packet + one EOS packet.
+  FIRSTPASS_STATS packets[2] = {};
+  packets[1].count = count_value;
+
+  cfg.rc_twopass_stats_in.buf = packets;
+  cfg.rc_twopass_stats_in.sz = sizeof(packets);
+
+  vpx_codec_ctx_t codec;
+  // This should return VPX_CODEC_INVALID_PARAM instead of triggering UB.
+  EXPECT_EQ(vpx_codec_enc_init(&codec, iface, &cfg, 0),
+            VPX_CODEC_INVALID_PARAM);
+}
+
+TEST(EncodeAPI, Vp9UnsafeCastEosCount) { VerifyVp9UnsafeCastEosCount(1e300); }
+
+TEST(EncodeAPI, Vp9UnsafeCastEosCountNaN) { VerifyVp9UnsafeCastEosCount(NAN); }
+
+TEST(EncodeAPI, Vp9UnsafeCastEosCountZero) { VerifyVp9UnsafeCastEosCount(0.0); }
 #endif  // CONFIG_VP9_ENCODER
 
 }  // namespace

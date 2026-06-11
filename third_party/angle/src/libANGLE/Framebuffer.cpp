@@ -117,54 +117,14 @@ FramebufferStatus CheckAttachmentCompleteness(const Context *context,
             }
         }
 
-        // ES3 specifies that cube map texture attachments must be cube complete.
-        // This language is missing from the ES2 spec, but we enforce it here because some
-        // desktop OpenGL drivers also enforce this validation.
-        // TODO(jmadill): Check if OpenGL ES2 drivers enforce cube completeness.
+        const GLuint attachmentMipLevel = static_cast<GLuint>(attachment.mipLevel());
         const Texture *texture = attachment.getTexture();
         ASSERT(texture);
-        if (texture->getType() == TextureType::CubeMap &&
-            !texture->getTextureState().isCubeComplete())
+
+        const char *error = nullptr;
+        if (!texture->isFramebufferAttachmentComplete(attachmentMipLevel, &error))
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                err::kFramebufferIncompleteAttachmentNotCubeComplete);
-        }
-
-        if (!texture->getImmutableFormat())
-        {
-            GLuint attachmentMipLevel = static_cast<GLuint>(attachment.mipLevel());
-
-            // From the ES 3.0 spec, pg 213:
-            // If the value of FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE is TEXTURE and the value of
-            // FRAMEBUFFER_ATTACHMENT_OBJECT_NAME does not name an immutable-format texture,
-            // then the value of FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL must be in the
-            // range[levelbase, q], where levelbase is the value of TEXTURE_BASE_LEVEL and q is
-            // the effective maximum texture level defined in the Mipmapping discussion of
-            // section 3.8.10.4.
-            // The above condition works only if FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL is not
-            // the same as levelbase.
-            if (attachmentMipLevel != texture->getBaseLevel() &&
-                (attachmentMipLevel < texture->getBaseLevel() ||
-                 attachmentMipLevel > texture->getMipmapMaxLevel()))
-            {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                    err::kFramebufferIncompleteAttachmentLevelOutOfBaseMaxLevelRange);
-            }
-
-            // Form the ES 3.0 spec, pg 213/214:
-            // If the value of FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE is TEXTURE and the value of
-            // FRAMEBUFFER_ATTACHMENT_OBJECT_NAME does not name an immutable-format texture and
-            // the value of FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL is not levelbase, then the
-            // texture must be mipmap complete, and if FRAMEBUFFER_ATTACHMENT_OBJECT_NAME names
-            // a cubemap texture, the texture must also be cube complete.
-            if (attachmentMipLevel != texture->getBaseLevel() && !texture->isMipmapComplete())
-            {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                    err::kFramebufferIncompleteAttachmentLevelNotBaseLevelForIncompleteMipTexture);
-            }
+            return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT, error);
         }
     }
 
@@ -1695,15 +1655,13 @@ bool Framebuffer::partialClearNeedsInit(const Context *context,
     {
         ASSERT(HasSupportedStencilBitCount(glState.getDrawFramebuffer()));
 
-        // The least significant |stencilBits| of stencil mask state specify a
-        // mask. Compare the masks for differences only in those bits, ignoring any
-        // difference in the high bits.
         const auto &depthStencil       = glState.getDepthStencilState();
-        const GLuint differentFwdMasks = depthStencil.stencilMask ^ depthStencil.stencilWritemask;
-        const GLuint differentBackMasks =
-            depthStencil.stencilBackMask ^ depthStencil.stencilBackWritemask;
-
-        if (((differentFwdMasks | differentBackMasks) & 0xFF) != 0)
+        // The least significant |stencilBits| of stencil mask state specify a
+        // mask. Check only those bits, ignoring any masked high bits.
+        // Only the stencil write mask can affect which stencil bits are cleared. Clears are always
+        // considered to be front-facing geometry so the stencil back write mask does not need to be
+        // considered.
+        if ((depthStencil.stencilWritemask & 0xFF) != 0xFF)
         {
             return true;
         }
@@ -2803,7 +2761,6 @@ bool Framebuffer::partialBufferClearNeedsInit(const Context *context,
     switch (bufferType)
     {
         case GL_COLOR:
-            ASSERT(drawBuffers.any());
             return partialClearNeedsInit(context, drawBuffers, false, false);
         case GL_DEPTH:
             return partialClearNeedsInit(context, {}, true, false);

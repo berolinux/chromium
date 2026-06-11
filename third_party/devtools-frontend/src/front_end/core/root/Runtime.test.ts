@@ -11,6 +11,14 @@ describe('Runtime', () => {
     Root.Runtime.experiments.clearForTest();
   });
 
+  it('getChromeVersion result has the correct shape', () => {
+    const version = Root.Runtime.getChromeVersion();
+    if (!version) {
+      return;
+    }
+    assert.isTrue(/^\d{3}\.0\.0\.0$/.test(version));
+  });
+
   describe('Module', () => {
     describe('getRemoteBase', () => {
       const bundled = 'devtools://devtools/bundled/devtools_app.html';
@@ -56,17 +64,23 @@ describe('Runtime', () => {
   it('allConfigurableExperiments returns all registered experiments', () => {
     Root.Runtime.experiments.register(
         Root.ExperimentNames.ExperimentName.FONT_EDITOR, 'font editor' as Platform.UIString.LocalizedString);
-    Root.Runtime.experiments.register(
-        Root.ExperimentNames.ExperimentName.APCA, 'apca' as Platform.UIString.LocalizedString);
+    const dummyExperiment = 'dummy-experiment' as Root.ExperimentNames.ExperimentName;
+    Root.Runtime.experiments.register(dummyExperiment, 'dummy experiment' as Platform.UIString.LocalizedString);
 
     const experiments = Root.Runtime.experiments.allConfigurableExperiments();
 
     assert.deepEqual(
         experiments.map(experiment => experiment.name),
-        [Root.ExperimentNames.ExperimentName.FONT_EDITOR, Root.ExperimentNames.ExperimentName.APCA]);
+        [Root.ExperimentNames.ExperimentName.FONT_EDITOR, dummyExperiment]);
   });
 
   describe('ExperimentsSupport', () => {
+    beforeEach(() => {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('experiments');
+      }
+    });
+
     it('throws for unknown experiment', () => {
       const support = new Root.Runtime.ExperimentsSupport();
       assert.throws(() => support.isEnabled('test-experiment' as Root.ExperimentNames.ExperimentName));
@@ -81,6 +95,15 @@ describe('Runtime', () => {
             'experiment' as Root.ExperimentNames.ExperimentName,
             'experiment title' as Platform.UIString.LocalizedString);
       });
+    });
+
+    it('registers an experiment', () => {
+      const support = new Root.Runtime.ExperimentsSupport();
+      support.register(
+          'experiment' as Root.ExperimentNames.ExperimentName, 'experiment title' as Platform.UIString.LocalizedString);
+      assert.isFalse(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
+      support.setEnabled('experiment' as Root.ExperimentNames.ExperimentName, true);
+      assert.isTrue(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
     });
 
     it('registers a host experiment', () => {
@@ -108,6 +131,22 @@ describe('Runtime', () => {
       assert.isTrue(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
     });
 
+    it('enables an experiment by default', () => {
+      const support = new Root.Runtime.ExperimentsSupport();
+      support.register(
+          'experiment' as Root.ExperimentNames.ExperimentName, 'experiment title' as Platform.UIString.LocalizedString);
+      support.enableExperimentsByDefault(['experiment' as Root.ExperimentNames.ExperimentName]);
+      assert.isTrue(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
+    });
+
+    it('enables an experiment via the server', () => {
+      const support = new Root.Runtime.ExperimentsSupport();
+      support.register(
+          'experiment' as Root.ExperimentNames.ExperimentName, 'experiment title' as Platform.UIString.LocalizedString);
+      support.setServerEnabledExperiments(['experiment' as Root.ExperimentNames.ExperimentName]);
+      assert.isTrue(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
+    });
+
     it('enables a host experiment via initialization', () => {
       const support = new Root.Runtime.ExperimentsSupport();
       support.registerHostExperiment({
@@ -117,6 +156,15 @@ describe('Runtime', () => {
         isEnabled: true,
         requiresChromeRestart: false,
       });
+      assert.isTrue(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
+    });
+
+    it('enables an experiment for test', () => {
+      const support = new Root.Runtime.ExperimentsSupport();
+      support.register(
+          'experiment' as Root.ExperimentNames.ExperimentName, 'experiment title' as Platform.UIString.LocalizedString);
+      assert.isFalse(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
+      support.enableForTest('experiment' as Root.ExperimentNames.ExperimentName);
       assert.isTrue(support.isEnabled('experiment' as Root.ExperimentNames.ExperimentName));
     });
 

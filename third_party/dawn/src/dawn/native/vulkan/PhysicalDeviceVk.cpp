@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/vulkan/PhysicalDeviceVk.h"
 
 #include <algorithm>
@@ -538,7 +543,7 @@ void PhysicalDevice::InitializeSupportedFeaturesImpl() {
         EnableFeature(Feature::ChromiumExperimentalSubgroupSizeControl);
     }
 
-    // HostMappedPointer is currently disabled on AMD due to a driver bug: crbug.com/494566064
+    // HostMappedPointer is not supported on AMD (see: crbug.com/494566064)
     if (!gpu_info::IsAMD(GetVendorId()) && mDeviceInfo.HasExt(DeviceExt::ExternalMemoryHost) &&
         mDeviceInfo.externalMemoryHostProperties.minImportedHostPointerAlignment <=
             kMinimumHostMappedPointerAlignment) {
@@ -1019,6 +1024,8 @@ void PhysicalDevice::SetupBackendDeviceToggles(dawn::platform::Platform* platfor
 #if DAWN_PLATFORM_IS(32_BIT)
         deviceToggles->Default(Toggle::VulkanSampleCompareDepthCubeArrayWorkaround, true);
 #endif
+        // crbug.com/469328925
+        deviceToggles->Default(Toggle::VulkanSampleCompare2DWorkaround, true);
     }
 
     if (IsIntelMesa()) {
@@ -1040,14 +1047,14 @@ void PhysicalDevice::SetupBackendDeviceToggles(dawn::platform::Platform* platfor
     }
 
     // AMD Mesa front end optimizer bug for unary negation and abs.
-    // Fixed in 25.3 - See crbug.com/448294721
+    // Fixed in 25.3 - See crbug.com/448294721 and crbug.com/500099471
     // See crbug.com/93692702 for variations of this bug.
     if (IsAmdMesa()) {
         const gpu_info::DriverVersion kGoodMesaDriver = {25, 3, 0, 0};
         const bool badDriver = GetDriverVersion() < kGoodMesaDriver;
         if (badDriver) {
-            deviceToggles->Default(Toggle::VulkanPolyfillF32Abs, true);
-            deviceToggles->Default(Toggle::VulkanPolyfillF32Negation, true);
+            deviceToggles->Default(Toggle::VulkanPolyfillFloatAbs, true);
+            deviceToggles->Default(Toggle::VulkanPolyfillFloatNegation, true);
         }
     }
 
@@ -1084,6 +1091,10 @@ void PhysicalDevice::SetupBackendDeviceToggles(dawn::platform::Platform* platfor
         // OpCompositeExtract which happens when a binding_array is indexed "by value" instead of
         // through a pointer.
         deviceToggles->Default(Toggle::VulkanDirectVariableAccessTransformHandle, true);
+
+        // Disable use of ExtendedDynamicState on SwitfShader. It doesn't appear to be handling all
+        // dynamic states properly, specifically some stencil ops.
+        deviceToggles->ForceSet(Toggle::VulkanUseExtendedDynamicState, false);
     }
 
     if (IsIntelMesa()) {
@@ -1156,7 +1167,7 @@ void PhysicalDevice::SetupBackendDeviceToggles(dawn::platform::Platform* platfor
     if (!GetDeviceInfo().HasExt(DeviceExt::ZeroInitializeWorkgroupMemory) ||
         GetDeviceInfo().zeroInitializeWorkgroupMemoryFeatures.shaderZeroInitializeWorkgroupMemory ==
             VK_FALSE ||
-        IsAndroidARM() || gpu_info::IsImgTec(GetVendorId())) {
+        gpu_info::IsARM(GetVendorId()) || gpu_info::IsImgTec(GetVendorId())) {
         deviceToggles->ForceSet(Toggle::VulkanUseZeroInitializeWorkgroupMemoryExtension, false);
     }
     // By default try to initialize workgroup memory with OpConstantNull according to the Vulkan
@@ -1227,9 +1238,11 @@ void PhysicalDevice::SetupBackendDeviceToggles(dawn::platform::Platform* platfor
         Toggle::EnableIntegerRangeAnalysisInRobustness,
         platform->IsFeatureEnabled(platform::Features::kWebGPUEnableRangeAnalysisForRobustness));
 
+    // TODO(https://issues.chromium.org/498659375): Re-enable on Android ARM.
     if (GetDeviceInfo().HasExt(DeviceExt::Spirv14)) {
-        deviceToggles->Default(Toggle::UseSpirv14,
-                               platform->IsFeatureEnabled(platform::Features::kWebGPUUseSpirv14));
+        deviceToggles->Default(
+            Toggle::UseSpirv14,
+            platform->IsFeatureEnabled(platform::Features::kWebGPUUseSpirv14) && !IsAndroidARM());
     } else {
         deviceToggles->ForceSet(Toggle::UseSpirv14, false);
     }
@@ -1246,7 +1259,6 @@ void PhysicalDevice::SetupBackendDeviceToggles(dawn::platform::Platform* platfor
         GetDeviceInfo().extendedDynamicStateFeatures.extendedDynamicState == VK_FALSE) {
         deviceToggles->ForceSet(Toggle::VulkanUseExtendedDynamicState, false);
     } else {
-        // TODO(463893795): Default to true when support is fully implemented.
         deviceToggles->Default(Toggle::VulkanUseExtendedDynamicState, false);
     }
 }
@@ -1312,7 +1324,7 @@ FeatureValidationResult PhysicalDevice::ValidateFeatureSupportedWithTogglesImpl(
             }
             break;
 
-        // HostMappedPointer is currently disabled on AMD due to a driver bug: crbug.com/494566064
+        // HostMappedPointer is not supported on AMD (see: crbug.com/494566064)
         case wgpu::FeatureName::HostMappedPointer:
             if (gpu_info::IsAMD(GetVendorId())) {
                 return FeatureValidationResult(

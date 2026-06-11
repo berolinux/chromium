@@ -34,6 +34,7 @@
 #                       Do not modify this file directly
 ################################################################################
 
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//src/tint:flags.bzl", "COPTS")
 load("@bazel_skylib//lib:selects.bzl", "selects")
 cc_library(
@@ -43,6 +44,7 @@ cc_library(
     "binary_polyfill.cc",
     "builtin_polyfill.cc",
     "convert_print_to_log.cc",
+    "decompose_buffer.cc",
     "fix_type_layout.cc",
     "module_constant.cc",
     "module_scope_vars.cc",
@@ -56,6 +58,7 @@ cc_library(
     "binary_polyfill.h",
     "builtin_polyfill.h",
     "convert_print_to_log.h",
+    "decompose_buffer.h",
     "fix_type_layout.h",
     "module_constant.h",
     "module_scope_vars.h",
@@ -84,6 +87,7 @@ cc_library(
     "//src/tint/utils/macros",
     "//src/tint/utils/math",
     "//src/tint/utils/memory",
+    "//src/tint/utils/reflection",
     "//src/tint/utils/rtti",
     "//src/tint/utils/symbol",
     "//src/tint/utils/text",
@@ -105,6 +109,7 @@ cc_library(
     "binary_polyfill_test.cc",
     "builtin_polyfill_test.cc",
     "convert_print_to_log_test.cc",
+    "decompose_buffer_test.cc",
     "fix_type_layout_test.cc",
     "module_constant_test.cc",
     "module_scope_vars_test.cc",
@@ -128,6 +133,7 @@ cc_library(
     "//src/tint/utils/macros",
     "//src/tint/utils/math",
     "//src/tint/utils/memory",
+    "//src/tint/utils/reflection",
     "//src/tint/utils/rtti",
     "//src/tint/utils/symbol",
     "//src/tint/utils/text",

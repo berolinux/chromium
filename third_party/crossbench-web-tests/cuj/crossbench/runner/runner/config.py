@@ -66,6 +66,7 @@ class TestInvocation:
   min_successes: int | None = None
   max_consecutive_failures: int | None = None
   playback: str | None = None
+  setup_delay: str | None = None
   startup_delay: str | None = None
 
 
@@ -76,6 +77,7 @@ class TestGroup(ConfigObject):
   min_successes: int | None = None
   max_consecutive_failures: int | None = None
   playback: str | None = None
+  setup_delay: str | None = None
   startup_delay: str | None = None
 
   @classmethod
@@ -94,6 +96,8 @@ class TestGroup(ConfigObject):
         required=False)
     parser.add_argument(
         "playback", type=ObjectParser.non_empty_str, required=False)
+    parser.add_argument(
+        "setup_delay", type=ObjectParser.non_empty_str, required=False)
     parser.add_argument(
         "startup_delay", type=ObjectParser.non_empty_str, required=False)
     return parser
@@ -122,12 +126,14 @@ class TestGroupConfig(ConfigObject):
 
   @classmethod
   def from_cmdline_flags(cls, tests: str, variants: str, playback: str | None,
+                         setup_delay: str | None,
                          startup_delay: str | None) -> TestGroupConfig:
     return TestGroupConfig(groups=[
         TestGroup(
             filter_regex=tests,
             variants_filter_regex=variants,
             playback=playback,
+            setup_delay=setup_delay,
             startup_delay=startup_delay)
     ])
 
@@ -136,6 +142,7 @@ class TestGroupConfig(ConfigObject):
 class CliConfig:
   platform: TargetPlatform
   device: str | None
+  adb_bin: Path | None
   browser: str | None
   tests: str
   variants: str
@@ -145,8 +152,11 @@ class CliConfig:
   debug: bool
   dry_run: bool
   playback: str | None
+  setup_delay: str | None
   startup_delay: str | None
   wait_for_debugger: bool
+  no_symlinks: bool
+  run_tast_analyzer: bool
 
   @classmethod
   def from_cmdline(cls, argv: list[str]) -> CliConfig:
@@ -155,13 +165,17 @@ class CliConfig:
     parser.add_argument(
         "--device", type=ObjectParser.non_empty_str, required=False)
     parser.add_argument(
+        "--adb-bin", type=Path, required=False)
+    parser.add_argument(
         "--browser", type=ObjectParser.non_empty_str, required=False)
     parser.add_argument(
         "--playback", type=ObjectParser.non_empty_str, required=False)
     parser.add_argument(
         "--startup-delay", type=ObjectParser.non_empty_str, required=False)
     parser.add_argument(
-        "--tests", type=ObjectParser.non_empty_str, default=".*")
+        "--setup-delay", type=ObjectParser.non_empty_str, required=False)
+    parser.add_argument(
+        "--tests", type=ObjectParser.non_empty_str, default=None)
     parser.add_argument(
         "--variants", type=ObjectParser.non_empty_str, default=".*")
     parser.add_argument("--secrets", type=Path, required=False)
@@ -172,6 +186,10 @@ class CliConfig:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--wait-for-debugger", action="store_true", default=False)
+    parser.add_argument(
+        "--no-symlinks", action="store_true", default=False)
+    parser.add_argument(
+        "--run-tast-analyzer", action="store_true", default=False)
 
     parsed = parser.parse_args(argv)
 
@@ -181,29 +199,40 @@ class CliConfig:
     out_dir_path: Path | None = parsed.out_dir.resolve(
     ) if parsed.out_dir else None
 
+    adb_bin_path: Path | None = parsed.adb_bin.resolve(
+    ) if parsed.adb_bin else None
+
     return CliConfig(
         platform=parsed.platform,
         device=parsed.device,
+        adb_bin=adb_bin_path,
         browser=parsed.browser,
         tests=parsed.tests,
         variants=parsed.variants,
         playback=parsed.playback,
+        setup_delay=parsed.setup_delay,
         startup_delay=parsed.startup_delay,
         secrets=secrets_file,
         out_dir=out_dir_path,
         results_prefix=parsed.results_prefix,
         debug=parsed.debug,
         dry_run=parsed.dry_run,
-        wait_for_debugger=parsed.wait_for_debugger)
+        wait_for_debugger=parsed.wait_for_debugger,
+        no_symlinks=parsed.no_symlinks,
+        run_tast_analyzer=parsed.run_tast_analyzer,
+    )
 
 
 @dataclasses.dataclass(frozen=True)
 class RunConfig:
   platform: TargetPlatform
   device: str | None
+  adb_bin: Path | None
   browser: str | None
   secrets: Path | None
   results_root: Path
   debug: bool
   dry_run: bool
+  no_symlinks: bool
+  run_tast_analyzer: bool
   tests: list[TestInvocation]

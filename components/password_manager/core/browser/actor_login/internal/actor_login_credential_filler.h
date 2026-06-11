@@ -57,8 +57,18 @@ class ActorLoginCredentialFiller {
   void AttemptLogin(
       password_manager::PasswordManagerInterface* password_manager);
 
+  bool should_store_permission() const { return should_store_permission_; }
+
+  // Called when the primary page changed, so that the filler can
+  // properly populate the actor login MQLS logs.
+  void OnPrimaryPageChanged();
+
  private:
   enum class FieldType { kUsername, kPassword };
+
+  bool DoesStoredCredentialBelongToManager(
+      const password_manager::PasswordFormManager* manager,
+      const password_manager::PasswordForm& stored_credential);
 
   // Called when the affiliations for `credential_.request_origin` have been
   // retrieved. `results` contains facets affiliated with the
@@ -74,6 +84,15 @@ class ActorLoginCredentialFiller {
   // Should always be called synchronously.
   void ProcessRetrievedForms(
       std::vector<password_manager::PasswordFormManager*> eligible_managers);
+
+  // If there are multiple forms on the page, one will be chosen as
+  // reference based on whether it's in the primary main frame, or whether
+  // the provided credential is a strong match for the form.
+  std::pair<password_manager::PasswordFormManager*,
+            const password_manager::PasswordForm*>
+  FindReferenceFormAndCredential(
+      const std::vector<password_manager::PasswordFormManager*>&
+          eligible_managers);
 
   // Checks if device reauthentication is required before filling.
   // If required, triggers reauthentication and, upon success, re-fetches

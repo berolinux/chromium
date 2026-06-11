@@ -1195,8 +1195,9 @@ std::set<AXNodeID> AXTree::GetNodeIdsForChildTreeId(
 
 const std::set<AXTreeID> AXTree::GetAllChildTreeIds() const {
   std::set<AXTreeID> result;
-  for (auto entry : child_tree_id_reverse_map_)
-    result.insert(entry.first);
+  for (const auto& [child_tree_id, _] : child_tree_id_reverse_map_) {
+    result.insert(child_tree_id);
+  }
   return result;
 }
 
@@ -1706,7 +1707,7 @@ AXNode* AXTree::CreateNode(AXNode* parent,
   [[maybe_unused]] bool inserted =
       id_map_.try_emplace(id, std::move(node)).second;
   // There should not have been a node already in the map with the same id.
-  DCHECK(inserted);
+  CHECK(inserted);
   return node_raw;
 }
 
@@ -1769,8 +1770,10 @@ bool AXTree::ComputePendingChanges(const AXTreeUpdate& update,
   // on the tree during the update.
   int number_of_inline_textboxes = 0;
   for (const AXNodeData& new_data : update_state->pending_tree_update->nodes) {
-    if (new_data.id == kInvalidAXNodeID)
-      continue;
+    if (new_data.id == kInvalidAXNodeID) {
+      RecordError(*update_state, "Node ID is invalid.");
+      return false;
+    }
     bool is_new_root =
         update_state->root_will_be_created && new_data.id == update.root_id;
     if (!ComputePendingChangesToNode(new_data, is_new_root, update_state)) {
@@ -1804,6 +1807,10 @@ bool AXTree::ComputePendingChangesToNode(const AXNodeData& new_data,
   // unignored index in parent.
   size_t j = 0;
   for (auto child_id : new_data.child_ids) {
+    if (child_id == kInvalidAXNodeID) {
+      RecordError(*update_state, "Child ID is invalid.");
+      return false;
+    }
     if (const AXNode* node = GetFromId(child_id);
         node && node->GetIndexInParent() != j) {
       update_state->InvalidateParentNodeUnignoredCacheValues(node->id());
@@ -2884,8 +2891,8 @@ void AXTree::ComputeSetSizePosInSetAndCache(const AXNode& node,
   // Iterate over all items from OrderedSetItemsMap to compute and cache each
   // ordered set item's PosInSet and SetSize and corresponding ordered set
   // container's SetSize.
-  for (auto& element : items_map_to_be_populated.items_map_) {
-    for (const OrderedSetContent& ordered_set_content : element.second) {
+  for (const auto& [_, sets_list] : items_map_to_be_populated.items_map_) {
+    for (const OrderedSetContent& ordered_set_content : sets_list) {
       ComputeSetSizePosInSetAndCacheHelper(ordered_set_content);
     }
   }

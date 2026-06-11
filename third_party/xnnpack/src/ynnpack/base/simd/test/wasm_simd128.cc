@@ -14,7 +14,7 @@ namespace simd {
 
 class wasm_simd128 : public ::testing::Test {
   void SetUp() override {
-    if (!is_arch_supported(arch_flag::wasm_simd128)) {
+    if (!is_arch_supported(arch_flag::simd128)) {
       GTEST_SKIP() << "wasm simd128 not supported on this hardware";
     }
   }
@@ -105,12 +105,16 @@ TEST_SHIFT_LEFT(wasm_simd128, s16, 8);
 TEST_SHIFT_LEFT(wasm_simd128, s32, 4);
 
 TEST_MIN(wasm_simd128, f32, 4);
+TEST_MIN(wasm_simd128, u16, 8);
 TEST_MIN(wasm_simd128, s16, 8);
 TEST_MIN(wasm_simd128, u8, 16);
+TEST_MIN(wasm_simd128, s8, 16);
 
 TEST_MAX(wasm_simd128, f32, 4);
+TEST_MAX(wasm_simd128, u16, 8);
 TEST_MAX(wasm_simd128, s16, 8);
 TEST_MAX(wasm_simd128, u8, 16);
+TEST_MAX(wasm_simd128, s8, 16);
 
 TEST_FLOOR(wasm_simd128, f32, 4);
 TEST_CEIL(wasm_simd128, f32, 4);
@@ -121,6 +125,18 @@ TEST_ABS(wasm_simd128, s8, 16);
 TEST_ABS(wasm_simd128, s16, 8);
 TEST_ABS(wasm_simd128, s32, 4);
 TEST_ABS(wasm_simd128, f32, 4);
+
+TEST_HORIZONTAL_MIN(wasm_simd128, u8, 16);
+TEST_HORIZONTAL_MIN(wasm_simd128, s8, 16);
+TEST_HORIZONTAL_MIN(wasm_simd128, s16, 8);
+TEST_HORIZONTAL_MIN(wasm_simd128, f32, 4);
+TEST_HORIZONTAL_MIN(wasm_simd128, s32, 4);
+
+TEST_HORIZONTAL_MAX(wasm_simd128, u8, 16);
+TEST_HORIZONTAL_MAX(wasm_simd128, s8, 16);
+TEST_HORIZONTAL_MAX(wasm_simd128, s16, 8);
+TEST_HORIZONTAL_MAX(wasm_simd128, f32, 4);
+TEST_HORIZONTAL_MAX(wasm_simd128, s32, 4);
 
 TEST_CAST(wasm_simd128, s32, f32x4);
 TEST_CAST(wasm_simd128, f32, s32x4);

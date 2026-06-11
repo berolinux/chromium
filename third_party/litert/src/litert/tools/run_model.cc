@@ -16,6 +16,7 @@
 #define INCLUDE_MEDIATEK_RUNTIME_FLAGS
 #define INCLUDE_INTEL_OPENVINO_RUNTIME_FLAGS
 #define INCLUDE_GOOGLE_TENSOR_RUNTIME_FLAGS
+#define INCLUDE_SAMSUNG_RUNTIME_FLAGS
 
 #include <algorithm>
 #include <cstddef>
@@ -50,6 +51,7 @@
 #include "litert/tools/flags/vendors/intel_openvino_flags.h"  // IWYU pragma: keep
 #include "litert/tools/flags/vendors/mediatek_flags.h"  // IWYU pragma: keep
 #include "litert/tools/flags/vendors/qualcomm_flags.h"  // IWYU pragma: keep
+#include "litert/tools/flags/vendors/samsung_flags.h"  // IWYU pragma: keep
 #include "litert/tools/tensor_utils.h"
 #include "tflite/profiling/time.h"
 
@@ -96,6 +98,8 @@ ABSL_FLAG(uint64_t, scoped_weight_offset, 0,
 ABSL_FLAG(int64_t, scoped_weight_length, -1,
           "Byte length for --scoped_weight_group in --scoped_weight_file. "
           "-1 means until EOF.");
+ABSL_FLAG(int32_t, kernel_batch_size, -1, "Kernel batch size for the model.");
+
 namespace litert {
 namespace {
 
@@ -103,6 +107,7 @@ using ::litert::google_tensor::UpdateGoogleTensorOptionsFromFlags;
 using ::litert::intel_openvino::UpdateIntelOpenVinoOptionsFromFlags;
 using ::litert::mediatek::UpdateMediatekOptionsFromFlags;
 using ::litert::qualcomm::UpdateQualcommOptionsFromFlags;
+using ::litert::samsung::UpdateSamsungOptionsFromFlags;
 
 litert::HwAcceleratorSet GetAccelerator() {
   const std::string accelerator_str = absl::GetFlag(FLAGS_accelerator);
@@ -224,7 +229,16 @@ Expected<void> ConfigureScopedWeightSource(Options& options) {
 
 Expected<Options> GetOptions() {
   LITERT_ASSIGN_OR_RETURN(auto options, Options::Create());
-  options.SetHardwareAccelerators(GetAccelerator());
+  auto accelerators = GetAccelerator();
+  options.SetHardwareAccelerators(accelerators);
+
+  if (accelerators & litert::HwAccelerators::kGpu) {
+    int kernel_batch_size = absl::GetFlag(FLAGS_kernel_batch_size);
+    if (kernel_batch_size > 0) {
+      LITERT_ASSIGN_OR_RETURN(auto& gpu_opts, options.GetGpuOptions());
+      LITERT_RETURN_IF_ERROR(gpu_opts.SetKernelBatchSize(kernel_batch_size));
+    }
+  }
 
   const std::string kernel_mode_str = absl::GetFlag(FLAGS_cpu_kernel_mode);
   if (!kernel_mode_str.empty()) {
@@ -254,6 +268,8 @@ Expected<Options> GetOptions() {
                           options.GetIntelOpenVinoOptions());
   LITERT_RETURN_IF_ERROR(
       UpdateIntelOpenVinoOptionsFromFlags(intel_openvino_opts));
+  LITERT_ASSIGN_OR_RETURN(auto& samsung_opts, options.GetSamsungOptions());
+  LITERT_RETURN_IF_ERROR(UpdateSamsungOptionsFromFlags(samsung_opts));
   LITERT_ASSIGN_OR_RETURN(auto& mediatek_opts, options.GetMediatekOptions());
   LITERT_RETURN_IF_ERROR(UpdateMediatekOptionsFromFlags(mediatek_opts));
   LITERT_RETURN_IF_ERROR(ConfigureScopedWeightSource(options));

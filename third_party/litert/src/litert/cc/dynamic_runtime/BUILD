@@ -86,8 +86,8 @@ cc_library(
         "//litert/cc/internal:litert_handle",
         "@com_google_absl//absl/types:span",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -141,8 +141,8 @@ cc_library(
         "//litert/cc:litert_macros",
         "//litert/cc/internal:litert_handle",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -195,8 +195,8 @@ cc_library(
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/types:span",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -209,8 +209,8 @@ cc_library(
     hdrs = ["//litert/cc:litert_tensor_buffer_types.h"],
     visibility = ["//litert:litert_public"],
     deps = [] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_runtime_c_api_shared_lib",
         ],
@@ -242,8 +242,8 @@ cc_library(
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/types:span",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -272,8 +272,8 @@ cc_library(
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/types:span",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -314,6 +314,7 @@ cc_test(
         "//litert/cc:litert_element_type",
         "//litert/cc:litert_environment",
         "//litert/cc:litert_layout",
+        "//litert/cc:litert_model_types",
         "//litert/cc:litert_ranked_tensor_type",
         "//litert/cc/internal:litert_extended_model",
         "//litert/core/model",
@@ -373,8 +374,8 @@ cc_library(
         "//litert/cc/internal:litert_handle",
         "@com_google_absl//absl/strings:string_view",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -411,8 +412,8 @@ cc_library(
         "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -468,6 +469,7 @@ cc_library(
         "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
         "//litert/cc:litert_ranked_tensor_type",
+        "//litert/cc:litert_tensor_buffer_requirements",
         "//litert/cc:litert_tensor_buffer_types",
         "//litert/cc/internal:litert_handle",
         "@com_google_absl//absl/cleanup",
@@ -476,8 +478,8 @@ cc_library(
         "@com_google_absl//absl/types:span",
         "@opencl_headers",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -506,6 +508,7 @@ cc_test(
         "//litert/cc:litert_layout",
         "//litert/cc:litert_macros",
         "//litert/cc:litert_ranked_tensor_type",
+        "//litert/cc:litert_tensor_buffer_requirements",
         "//litert/cc:litert_tensor_buffer_types",
         "//litert/cc/internal:litert_handle",
         "//litert/cc/internal:litert_platform_support",
@@ -523,7 +526,7 @@ cc_test(
         "@com_google_googletest//:gtest_main",
         "@opencl_headers",
     ] + select({
-        "@org_tensorflow//tensorflow:android": [
+        "//litert:android": [
             "//tflite/delegates/gpu/cl:gl_interop",
             "//tflite/delegates/gpu/gl:egl_environment",
         ],
@@ -551,11 +554,12 @@ cc_library(
         "//litert/cc/internal:litert_runtime_proxy_runtimecapi",
         "@com_google_absl//absl/types:span",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
+            "//litert/c/internal:litert_logging",
         ],
     }),
 )
@@ -564,7 +568,7 @@ cc_test(
     name = "litert_environment_test",
     srcs = ["//litert/cc:litert_environment_test.cc"],
     linkopts = select({
-        "@org_tensorflow//tensorflow:android": ["-llog"],
+        "//litert:android": ["-llog"],
         "//conditions:default": [],
     }),
     deps = [
@@ -610,13 +614,14 @@ cc_library(
         "//litert/cc/internal:litert_consts",
         "//litert/cc/internal:litert_handle",
         "@com_google_absl//absl/algorithm:container",
+        "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/types:span",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -641,6 +646,7 @@ cc_test(
         "//litert/c:litert_common",
         "//litert/c:litert_tensor_buffer_header",
         "//litert/c:litert_tensor_buffer_types",
+        "//litert/c/internal:litert_scheduling_info",
         "//litert/cc:litert_common",
         "//litert/cc:litert_element_type",
         "//litert/cc:litert_expected",
@@ -690,7 +696,7 @@ cc_test(
 #         "//litert/test:simple_model",
 #         "@opencl_headers",
 #     ] + select({
-#         "@org_tensorflow//tensorflow:android": [
+#         "//litert:android": [
 #             "//tflite/delegates/gpu/cl:cl_device",
 #             "//tflite/delegates/gpu/cl:gl_interop",
 #             "//tflite/delegates/gpu/cl:opencl_wrapper",
@@ -714,6 +720,7 @@ cc_library(
         "//litert/c/options:litert_mediatek_options",
         "//litert/c/options:litert_qualcomm_options",
         "//litert/c/options:litert_runtime_options",
+        "//litert/c/options:litert_samsung_options",
         "//litert/cc:litert_common",
         "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
@@ -728,11 +735,12 @@ cc_library(
         "//litert/cc/options:litert_mediatek_options",
         "//litert/cc/options:litert_qualcomm_options",
         "//litert/cc/options:litert_runtime_options",
+        "//litert/cc/options:litert_samsung_options",
         "//litert/core:options",
         "@com_google_absl//absl/container:flat_hash_map",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -745,13 +753,13 @@ cc_library(
     srcs = ["//litert/cc/options:litert_magic_number_options.cc"],
     hdrs = ["//litert/cc/options:litert_magic_number_options.h"],
     deps = [
-        "//litert/c:litert_common",
         "//litert/cc:litert_common",
         "//litert/cc:litert_expected",
     ] + select({
         "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
         "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
+            "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
         ],
     }),
@@ -765,8 +773,8 @@ cc_library(
         "//litert/cc:litert_macros",
         "//litert/cc/internal:litert_handle",
     ] + select({
-        "@org_tensorflow//tensorflow:emscripten": LITERT_C_API_DEPS,
-        "@org_tensorflow//tensorflow:ios": LITERT_C_API_DEPS,
+        "//litert:emscripten": LITERT_C_API_DEPS,
+        "//litert:ios": LITERT_C_API_DEPS,
         "//conditions:default": [
             "//litert/c:litert_common",
             "//litert/c:litert_runtime_c_api_shared_lib",
@@ -833,8 +841,4 @@ sh_test(
         ":libdynamic_runtime_test.so",
         "//litert/c:litert_runtime_c_api_so",
     ],
-    env = {
-        # TODO: Investigate why these symbols are duplicated.
-        "ALLOWLIST_REGEX": "^LiteRtGetNumLayoutElements$$|^LiteRtIsSameLayout$$",
-    },
 )

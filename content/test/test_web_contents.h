@@ -77,7 +77,8 @@ class TestWebContents : public WebContentsImpl, public WebContentsTester {
   // Override to cache the tab switch start time without going through
   // VisibleTimeRequestTrigger.
   void SetTabSwitchStartTime(base::TimeTicks start_time,
-                             bool destination_is_loaded) final;
+                             bool destination_is_loaded,
+                             bool had_saved_frame_at_start) final;
 
   // WebContentsTester implementation.
   void CommitPendingNavigation() override;
@@ -243,8 +244,8 @@ class TestWebContents : public WebContentsImpl, public WebContentsTester {
           blink_popup_widget_host,
       mojo::PendingAssociatedReceiver<blink::mojom::WidgetHost>
           blink_widget_host,
-      mojo::PendingAssociatedRemote<blink::mojom::Widget> blink_widget)
-      override;
+      mojo::PendingAssociatedRemote<blink::mojom::Widget> blink_widget,
+      GlobalRenderFrameHostId creator_frame_id) override;
   WebContents* ShowCreatedWindow(
       RenderFrameHostImpl* opener,
       int route_id,

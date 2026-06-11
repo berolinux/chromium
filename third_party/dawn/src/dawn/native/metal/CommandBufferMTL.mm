@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/metal/CommandBufferMTL.h"
 
 #include <tint/tint.h>
@@ -144,15 +149,17 @@ void SetSampleBufferAttachments(PassDescriptor* descriptor, BeginPass* cmd) {
     SampleBufferAttachment<PassDescriptor> sampleBufferAttachment;
     sampleBufferAttachment.SetSampleBuffer(descriptor,
                                            ToBackend(querySet)->GetCounterSampleBuffer());
-    uint32_t beginningOfPassWriteIndex = cmd->timestampWrites.beginningOfPassWriteIndex;
+
+    QueryIndex beginningOfPassWriteIndex = cmd->timestampWrites.beginningOfPassWriteIndex;
     sampleBufferAttachment.SetStartSampleIndex(
-        descriptor, beginningOfPassWriteIndex != wgpu::kQuerySetIndexUndefined
-                        ? NSUInteger(beginningOfPassWriteIndex)
+        descriptor, beginningOfPassWriteIndex != kQuerySetIndexUndefinedTyped
+                        ? NSUInteger{beginningOfPassWriteIndex}
                         : MTLCounterDontSample);
-    uint32_t endOfPassWriteIndex = cmd->timestampWrites.endOfPassWriteIndex;
+
+    QueryIndex endOfPassWriteIndex = cmd->timestampWrites.endOfPassWriteIndex;
     sampleBufferAttachment.SetEndSampleIndex(descriptor,
-                                             endOfPassWriteIndex != wgpu::kQuerySetIndexUndefined
-                                                 ? NSUInteger(endOfPassWriteIndex)
+                                             endOfPassWriteIndex != kQuerySetIndexUndefinedTyped
+                                                 ? NSUInteger{endOfPassWriteIndex}
                                                  : MTLCounterDontSample);
 }
 
@@ -845,17 +852,17 @@ class BindGroupTracker : public BindGroupTrackerBase<true> {
                     // Static samplers are handled in the frontend.
                     // TODO(crbug.com/dawn/2482): Implement static samplers in the
                     // Metal backend.
-                    DAWN_CHECK(false);
+                    DAWN_UNREACHABLE();
                 },
                 [&](const TextureBindingInfo&) { HandleTextureBinding(); },
                 [&](const StorageTextureBindingInfo& info) { HandleTextureBinding(); },
                 [&](const TexelBufferBindingInfo&) {
                     // Metal does not support texel buffers.
                     // TODO(crbug/382544164): Prototype texel buffer feature
-                    DAWN_CHECK(false);
+                    DAWN_UNREACHABLE();
                 },
-                [](const InputAttachmentBindingInfo&) { DAWN_CHECK(false); },
-                [](const ExternalTextureBindingInfo&) { DAWN_CHECK(false); });
+                [](const InputAttachmentBindingInfo&) { DAWN_UNREACHABLE(); },
+                [](const ExternalTextureBindingInfo&) { DAWN_UNREACHABLE(); });
         }
 
         if (mUseArgumentBuffers) {
@@ -1075,8 +1082,8 @@ CommandBuffer::CommandBuffer(CommandEncoder* enc, const CommandBufferDescriptor*
 CommandBuffer::~CommandBuffer() = default;
 
 MaybeError CommandBuffer::FillCommands(CommandRecordingContext* commandContext) {
-    size_t nextComputePassNumber = 0;
-    size_t nextRenderPassNumber = 0;
+    PassIndex nextComputePassNumber{0};
+    PassIndex nextRenderPassNumber{0};
 
     auto LazyClearSyncScope = [](const SyncScopeResourceUsage& scope,
                                  CommandRecordingContext* commandContext) -> MaybeError {
@@ -1196,7 +1203,8 @@ MaybeError CommandBuffer::FillCommands(CommandRecordingContext* commandContext) 
                 for (const auto& [querySet, queryIndex] : emptyOcclusionQueries) {
                     [commandContext->EnsureBlit()
                         fillBuffer:querySet->GetVisibilityBuffer()
-                             range:NSMakeRange(queryIndex * sizeof(uint64_t), sizeof(uint64_t))
+                             range:NSMakeRange(ToQueryStorageSize(queryIndex),
+                                               kSingleQueryStorageSize)
                              value:0u];
                 }
                 nextRenderPassNumber++;
@@ -1442,16 +1450,16 @@ MaybeError CommandBuffer::FillCommands(CommandRecordingContext* commandContext) 
                 Buffer* destination = ToBackend(cmd->destination.Get());
 
                 destination->EnsureDataInitializedAsDestination(
-                    commandContext, cmd->destinationOffset, cmd->queryCount * sizeof(uint64_t));
+                    commandContext, cmd->destinationOffset, ToQueryStorageSize(cmd->queryCount));
 
                 if (querySet->GetQueryType() == wgpu::QueryType::Occlusion) {
                     destination->TrackUsage();
                     [commandContext->EnsureBlit()
                            copyFromBuffer:querySet->GetVisibilityBuffer()
-                             sourceOffset:NSUInteger(cmd->firstQuery * sizeof(uint64_t))
+                             sourceOffset:NSUInteger(ToQueryStorageSize(cmd->firstQuery))
                                  toBuffer:destination->GetMTLBuffer()
                         destinationOffset:NSUInteger(cmd->destinationOffset)
-                                     size:NSUInteger(cmd->queryCount * sizeof(uint64_t))];
+                                     size:NSUInteger(ToQueryStorageSize(cmd->queryCount))];
                 } else {
                     destination->TrackUsage();
                     if (GetDevice()->IsToggleEnabled(
@@ -1460,7 +1468,8 @@ MaybeError CommandBuffer::FillCommands(CommandRecordingContext* commandContext) 
                     }
                     [commandContext->EnsureBlit()
                           resolveCounters:querySet->GetCounterSampleBuffer()
-                                  inRange:NSMakeRange(cmd->firstQuery, cmd->queryCount)
+                                  inRange:NSMakeRange(uint32_t{cmd->firstQuery},
+                                                      uint32_t{cmd->queryCount})
                         destinationBuffer:destination->GetMTLBuffer()
                         destinationOffset:NSUInteger(cmd->destinationOffset)];
                 }
@@ -1485,6 +1494,7 @@ MaybeError CommandBuffer::FillCommands(CommandRecordingContext* commandContext) 
                                    withBarrier:YES];
                 }
 
+                UpdateQueryAvailability(cmd);
                 break;
             }
 
@@ -1513,12 +1523,13 @@ MaybeError CommandBuffer::FillCommands(CommandRecordingContext* commandContext) 
                 WriteBufferCmd* write = mCommands.NextCommand<WriteBufferCmd>();
                 const uint64_t offset = write->offset;
                 const uint64_t size = write->size;
+                uint8_t* data = mCommands.NextData<uint8_t>(size);
+
                 if (size == 0) {
                     continue;
                 }
 
                 Buffer* dstBuffer = ToBackend(write->buffer.Get());
-                uint8_t* data = mCommands.NextData<uint8_t>(size);
                 Device* device = ToBackend(GetDevice());
 
                 DAWN_TRY(device->GetDynamicUploader()->WithUploadReservation(
@@ -1576,7 +1587,7 @@ MaybeError CommandBuffer::EncodeComputePass(CommandRecordingContext* commandCont
         encoder = commandContext->BeginCompute();
 
         if (computePassCmd->timestampWrites.beginningOfPassWriteIndex !=
-            wgpu::kQuerySetIndexUndefined) {
+            kQuerySetIndexUndefinedTyped) {
             DAWN_ASSERT(ToBackend(GetDevice())->UseCounterSamplingAtCommandBoundary());
 
             [encoder
@@ -1601,7 +1612,7 @@ MaybeError CommandBuffer::EncodeComputePass(CommandRecordingContext* commandCont
                 // counter sampling at stage boundary.
                 if (ToBackend(GetDevice())->UseCounterSamplingAtCommandBoundary() &&
                     computePassCmd->timestampWrites.endOfPassWriteIndex !=
-                        wgpu::kQuerySetIndexUndefined) {
+                        kQuerySetIndexUndefinedTyped) {
                     DAWN_ASSERT(!ToBackend(GetDevice())->UseCounterSamplingAtStageBoundary());
 
                     [encoder
@@ -1612,6 +1623,7 @@ MaybeError CommandBuffer::EncodeComputePass(CommandRecordingContext* commandCont
                                                               .endOfPassWriteIndex)
                                    withBarrier:YES];
                 }
+                UpdateQueryAvailability(computePassCmd->timestampWrites);
 
                 commandContext->EndCompute();
                 return {};
@@ -1722,6 +1734,7 @@ MaybeError CommandBuffer::EncodeComputePass(CommandRecordingContext* commandCont
                                   atSampleIndex:NSUInteger(cmd->queryIndex)
                                     withBarrier:YES];
 
+                UpdateQueryAvailability(cmd);
                 break;
             }
 
@@ -1759,7 +1772,7 @@ MaybeError CommandBuffer::EncodeRenderPass(
     // Simulate timestamp write at the beginning of render pass by
     // sampleCountersInBuffer if it does not support counter sampling at stage boundary.
     if (ToBackend(GetDevice())->UseCounterSamplingAtCommandBoundary() &&
-        renderPassCmd->timestampWrites.beginningOfPassWriteIndex != wgpu::kQuerySetIndexUndefined) {
+        renderPassCmd->timestampWrites.beginningOfPassWriteIndex != kQuerySetIndexUndefinedTyped) {
         DAWN_ASSERT(!ToBackend(GetDevice())->UseCounterSamplingAtStageBoundary());
 
         [encoder
@@ -2024,7 +2037,7 @@ MaybeError CommandBuffer::EncodeRenderPass(
                 // counter sampling at stage boundary.
                 if (ToBackend(GetDevice())->UseCounterSamplingAtCommandBoundary() &&
                     renderPassCmd->timestampWrites.endOfPassWriteIndex !=
-                        wgpu::kQuerySetIndexUndefined) {
+                        kQuerySetIndexUndefinedTyped) {
                     DAWN_ASSERT(!ToBackend(GetDevice())->UseCounterSamplingAtStageBoundary());
 
                     [encoder
@@ -2036,6 +2049,7 @@ MaybeError CommandBuffer::EncodeRenderPass(
                                    withBarrier:YES];
                 }
 
+                UpdateQueryAvailability(renderPassCmd->timestampWrites);
                 return {};
             }
 
@@ -2102,7 +2116,7 @@ MaybeError CommandBuffer::EncodeRenderPass(
                 BeginOcclusionQueryCmd* cmd = mCommands.NextCommand<BeginOcclusionQueryCmd>();
 
                 [encoder setVisibilityResultMode:MTLVisibilityResultModeBoolean
-                                          offset:cmd->queryIndex * sizeof(uint64_t)];
+                                          offset:ToQueryStorageSize(cmd->queryIndex)];
                 didDrawInCurrentOcclusionQuery = false;
                 break;
             }
@@ -2111,7 +2125,7 @@ MaybeError CommandBuffer::EncodeRenderPass(
                 EndOcclusionQueryCmd* cmd = mCommands.NextCommand<EndOcclusionQueryCmd>();
 
                 [encoder setVisibilityResultMode:MTLVisibilityResultModeDisabled
-                                          offset:cmd->queryIndex * sizeof(uint64_t)];
+                                          offset:ToQueryStorageSize(cmd->queryIndex)];
                 if (emptyOcclusionQueries) {
                     // Empty occlusion queries aren't filled to zero on Apple GPUs.
                     // Keep track of them so we can clear them if necessary.
@@ -2126,6 +2140,8 @@ MaybeError CommandBuffer::EncodeRenderPass(
                         }
                     }
                 }
+
+                UpdateQueryAvailability(cmd);
                 break;
             }
 
@@ -2137,6 +2153,7 @@ MaybeError CommandBuffer::EncodeRenderPass(
                                   atSampleIndex:NSUInteger(cmd->queryIndex)
                                     withBarrier:YES];
 
+                UpdateQueryAvailability(cmd);
                 break;
             }
 

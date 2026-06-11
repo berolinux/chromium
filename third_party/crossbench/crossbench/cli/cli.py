@@ -10,7 +10,8 @@ import os
 import sys
 import textwrap
 import traceback
-from typing import IO, TYPE_CHECKING, Any, Optional, Sequence, Type, TypeAlias
+from typing import IO, TYPE_CHECKING, Any, Optional, Sequence, Tuple, Type, \
+    TypeAlias
 
 import tabulate as tbl
 from typing_extensions import override
@@ -25,6 +26,7 @@ from crossbench.cli.subcommand.describe import DescribeSubcommand
 from crossbench.cli.subcommand.devtools_recorder_proxy.subcommand import \
     DevtoolsRecorderProxySubcommand
 from crossbench.cli.subcommand.help import HelpSubcommand
+from crossbench.cli.subcommand.mcp import McpSubcommand
 from crossbench.cli.subcommand.pinpoint import PinpointSubcommand
 from crossbench.cli.subcommand.setup_cross_platform_mode import \
     SetupCrossPlatformModeSubcommand
@@ -128,7 +130,8 @@ class MainCrossBenchArgumentParser(CrossBenchArgumentParser):
 
 
 class CrossBenchCLI:
-  BENCHMARKS: tuple[BenchmarkClass, ...] = (
+  BENCHMARKS: Tuple[BenchmarkClass, ...] = (
+      benchmarks.BrowserStartupBenchmark,
       benchmarks.DevToolsFrontendBenchmark,
       benchmarks.EmbedderBenchmark,
       # JetStream:
@@ -195,6 +198,7 @@ class CrossBenchCLI:
     self._recorder_proxy_subcommand = DevtoolsRecorderProxySubcommand(self)
     self._pinpoint_subcommand = PinpointSubcommand(self)
     self._cross_plaform_mode_subcommand = SetupCrossPlatformModeSubcommand(self)
+    self._mcp_subcommand = McpSubcommand(self)
     self._last_subcommand: CrossbenchSubcommand | None = None
     self.args = argparse.Namespace()
     self._setup_subcommands()
@@ -350,6 +354,8 @@ class CrossBenchCLI:
     subcommand_name: str = getattr(self.args, "subcommand", "")
     if subcommand_name == "describe":
       parser = self._describe_subcommand.parser
+    elif subcommand_name == "mcp":
+      parser = self._mcp_subcommand.parser
     else:
       maybe_benchmark_cls = getattr(self.args, "benchmark_cls", None)
       if maybe_benchmark_cls:

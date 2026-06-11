@@ -42,6 +42,7 @@
 #include "litert/cc/litert_macros.h"
 #include "litert/cc/litert_ranked_tensor_type.h"
 #include "litert/cc/litert_tensor_buffer.h"
+#include "litert/cc/litert_tensor_buffer_requirements.h"
 #include "litert/cc/litert_tensor_buffer_types.h"
 #include "litert/runtime/tensor_buffer.h"
 #include "litert/test/matchers.h"
@@ -319,6 +320,29 @@ TEST(TensorBuffer, HostMemory) {
         std::memcmp(lock_and_addr->second, kTensorData, sizeof(kTensorData)),
         0);
   }
+}
+
+TEST(TensorBuffer, CreateManagedFromRequirements) {
+  LITERT_ASSERT_OK_AND_ASSIGN(auto env, litert::Environment::Create({}));
+  const RankedTensorType kTensorType(kTestTensorType);
+  constexpr auto kTensorBufferType = TensorBufferType::kHostMemory;
+
+  const litert::TensorBufferType kSupportedTypes[] = {kTensorBufferType};
+  auto requirements = TensorBufferRequirements::Create(
+      absl::MakeSpan(kSupportedTypes, 1), sizeof(kTensorData));
+  ASSERT_TRUE(requirements);
+
+  auto tensor_buffer = TensorBuffer::CreateManagedFromRequirements(
+      env, kTensorType, *requirements);
+  ASSERT_TRUE(tensor_buffer);
+
+  auto tensor_buffer_type = tensor_buffer->BufferType();
+  ASSERT_TRUE(tensor_buffer_type);
+  ASSERT_EQ(*tensor_buffer_type, kTensorBufferType);
+
+  auto size = tensor_buffer->Size();
+  ASSERT_TRUE(size);
+  ASSERT_EQ(*size, sizeof(kTensorData));
 }
 
 bool CanLoadOpenCl() {
@@ -1243,6 +1267,48 @@ TEST(TensorBuffer, ClBufferReadOnWriteLockIsInvalid) {
   }
 }
 
+TEST(TensorBuffer, ClBufferReadWriteInt8) {
+  if (!HasOpenClSupport()) {
+    GTEST_SKIP() << "OpenCL buffers are not supported on this platform; "
+                    "skipping the test";
+  }
+  if (!CanLoadOpenCl()) {
+    GTEST_SKIP() << "OpenCL library could not be loaded; skipping the test";
+  }
+  auto user_gpu_env = UserGpuEnvironment::Create(/*create_gl_env=*/false);
+
+  constexpr const int8_t kInt8TensorData[] = {1, 2, 3, 4};
+  const LiteRtRankedTensorType litert_tensor_type = {
+      /*.element_type=*/kLiteRtElementTypeInt8,
+      /*.layout=*/BuildLayout({4})};
+  const RankedTensorType kTensorType(litert_tensor_type);
+  constexpr auto kTensorBufferType = TensorBufferType::kOpenClBuffer;
+
+  LITERT_ASSERT_OK_AND_ASSIGN(
+      auto tensor_buffer, TensorBuffer::CreateManaged(
+                              user_gpu_env->GetEnvironment(), kTensorBufferType,
+                              kTensorType, sizeof(kInt8TensorData)));
+
+  // 1. Test Upload
+  {
+    auto lock_and_addr = TensorBufferScopedLock::Create(
+        tensor_buffer, TensorBuffer::LockMode::kWrite);
+    ASSERT_TRUE(lock_and_addr);
+    std::memcpy(lock_and_addr->second, kInt8TensorData,
+                sizeof(kInt8TensorData));
+  }
+
+  // 2. Test Download
+  {
+    auto lock_and_addr = TensorBufferScopedLock::Create(
+        tensor_buffer, TensorBuffer::LockMode::kRead);
+    ASSERT_TRUE(lock_and_addr);
+    ASSERT_EQ(std::memcmp(lock_and_addr->second, kInt8TensorData,
+                          sizeof(kInt8TensorData)),
+              0);
+  }
+}
+
 TEST(TensorBuffer, GetAhwb) {
   if (!HasAhwbSupport()) {
     GTEST_SKIP() << "AHardwareBuffers are not supported on this platform; "
@@ -1259,6 +1325,9 @@ TEST(TensorBuffer, GetAhwb) {
 }
 
 TEST(TensorBuffer, Event) {
+  if (!HasSyncFenceSupport()) {
+    GTEST_SKIP() << "Sync fences are not supported on this platform.";
+  }
   LITERT_ASSERT_OK_AND_ASSIGN(auto env, litert::Environment::Create({}));
   LITERT_ASSERT_OK_AND_ASSIGN(
       TensorBuffer tensor_buffer,

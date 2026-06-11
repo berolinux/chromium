@@ -129,6 +129,12 @@ LITERT_DEFINE_HANDLE(LiteRtExternalLiteRtBufferContext);
 #define LITERT_HAS_ION_SUPPORT_DEFAULT 1
 #define LITERT_HAS_DMABUF_SUPPORT_DEFAULT 1
 #define LITERT_HAS_FASTRPC_SUPPORT_DEFAULT 1
+#elif defined(__linux__) && defined(__aarch64__)
+#define LITERT_HAS_AHWB_SUPPORT_DEFAULT 0
+#define LITERT_HAS_OPENGL_SUPPORT_DEFAULT 0
+#define LITERT_HAS_ION_SUPPORT_DEFAULT 1
+#define LITERT_HAS_DMABUF_SUPPORT_DEFAULT 0
+#define LITERT_HAS_FASTRPC_SUPPORT_DEFAULT 1
 // copybara:uncomment_begin(google-only)
 // #elif defined(GOOGLE_UNSUPPORTED_OS_LOONIX)
 // #define LITERT_HAS_OPENGL_SUPPORT_DEFAULT 0
@@ -293,6 +299,10 @@ typedef enum {
   kLiteRtStatusErrorUnsupportedRuntimeVersion = 4000,
   kLiteRtStatusErrorUnsupportedCompilerVersion = 4001,
   kLiteRtStatusErrorIncompatibleByteCodeVersion = 4002,
+
+  // Shape inference related errors.
+  kLiteRtStatusErrorUnsupportedOpShapeInferer = 5000,
+  kLiteRtStatusErrorShapeInferenceFailed = 5001,
 } LiteRtStatus;
 // LINT.ThenChange(
 //   ../kotlin/src/main/kotlin/com/google/ai/edge/litert/LiteRtException.kt:status_codes,

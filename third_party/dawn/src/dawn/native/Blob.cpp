@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/Blob.h"
 
 #include <utility>
@@ -54,7 +59,7 @@ Blob::Blob() : mData(nullptr), mSize(0), mDeleter({}) {}
 Blob::Blob(uint8_t* data, size_t size, std::function<void()> deleter)
     : mData(data), mSize(size), mDeleter(std::move(deleter)) {
     // It is invalid to make a blob that has null data unless its size is also zero.
-    DAWN_ASSERT(data != nullptr || size == 0);
+    DAWN_CHECK(data != nullptr || size == 0);
 }
 
 Blob::Blob(Blob&& rhs) : mData(rhs.mData), mSize(rhs.mSize) {
@@ -80,6 +85,11 @@ Blob::~Blob() {
     if (mDeleter) {
         mDeleter();
     }
+}
+
+void Blob::Shrink(size_t extent) {
+    DAWN_CHECK(mSize >= extent);
+    mSize = extent;
 }
 
 bool Blob::Empty() const {

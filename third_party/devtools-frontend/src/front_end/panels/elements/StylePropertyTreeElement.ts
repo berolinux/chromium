@@ -2782,7 +2782,8 @@ export class StylePropertyTreeElement extends UI.TreeOutline.TreeElement {
       existingElement?.remove();
     }
 
-    if (!this.overriddenByAnimation() || UI.ViewManager.ViewManager.instance().isViewVisible('animations')) {
+    if (!this.overriddenByAnimation() || UI.ViewManager.ViewManager.instance().isViewVisible('animations') ||
+        !Common.Settings.Settings.instance().moduleSetting('css-animations-only-when-animations-tab-open').get()) {
       return;
     }
 
@@ -3514,7 +3515,7 @@ export class StylePropertyTreeElement extends UI.TreeOutline.TreeElement {
     if (this.prompt) {
       this.prompt.detach();
       this.prompt = null;
-      this.#clearGhostTextInValue();
+      this.section().activeAiSuggestion = undefined;
     }
   }
 
@@ -3636,12 +3637,12 @@ export class StylePropertyTreeElement extends UI.TreeOutline.TreeElement {
     }
     const isEditingName = UI.UIUtils.isBeingEdited(this.nameElement);
     if (isEditingName) {
-      this.prompt.applySuggestion({text: activeAiSuggestion.name}, true);
+      this.prompt.applySuggestion({text: activeAiSuggestion.name, disableAcceptSuggestionOnStopCharacters: true}, true);
       this.#showGhostTextInValue(activeAiSuggestion.value);
     } else {
       // Only has ghost text for one field - name part or value part
       const currentSuggestedText = isEditingName ? activeAiSuggestion.name : activeAiSuggestion.value;
-      this.prompt.applySuggestion({text: currentSuggestedText}, true);
+      this.prompt.applySuggestion({text: currentSuggestedText, disableAcceptSuggestionOnStopCharacters: true}, true);
     }
   }
 
@@ -3654,15 +3655,40 @@ export class StylePropertyTreeElement extends UI.TreeOutline.TreeElement {
       return;
     }
     this.#clearGhostTextInValue();
-    this.valueElement.createChild('span', 'ghost-value-prediction').textContent = text;
+    if (this.value === text) {
+      return;
+    }
+    if (this.value) {
+      // If there is an existing value, and user is editing the name field
+      // which leads to a new value suggestion, then the previous value should no
+      // longer be valid.
+      this.listItemElement.classList.add('not-parsed-ok', 'invalid-property-value');
+    }
+    const ghostTextElement = document.createElement('span');
+    ghostTextElement.classList.add('ghost-value-prediction');
+    ghostTextElement.textContent = text;
+    this.valueElement.insertAdjacentElement('afterend', ghostTextElement);
   }
 
   #clearGhostTextInValue(): void {
-    if (!this.valueElement) {
+    const ghostTextElement = this.listItemElement.querySelector('.ghost-value-prediction');
+    if (!ghostTextElement) {
       return;
     }
-    const ghostElement = this.valueElement.querySelector('.ghost-value-prediction');
-    ghostElement?.remove();
+    ghostTextElement.remove();
+    // If there's no value, there's nothing to restore
+    if (!this.value) {
+      return;
+    }
+    // Restore original classes
+    if (this.property.parsedOk) {
+      this.listItemElement.classList.remove('not-parsed-ok', 'invalid-property-value');
+    } else {
+      const invalidPropertyValue = SDK.CSSMetadata.cssMetadata().isCSSPropertyName(this.property.name);
+      if (!invalidPropertyValue) {
+        this.listItemElement.classList.remove('invalid-property-value');
+      }
+    }
   }
 }
 

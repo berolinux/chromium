@@ -137,6 +137,9 @@ ALL_PY_SRC_MODULES = [
     "//litert/python/aot/vendors/mediatek:target",
     "//litert/python/aot/vendors/qualcomm:qualcomm_backend",
     "//litert/python/aot/vendors/qualcomm:target",
+    "//litert/python/aot/vendors/samsung:samsung_backend",
+    "//litert/python/aot/vendors/samsung:target",
+
     # TODO(b/445163709): Remove the following module once litert_lm publishes a pypi package.
     "//litert/python/internal:litertlm_core",
     "//litert/python/internal:litertlm_header_schema_py",
@@ -155,11 +158,12 @@ ALL_PY_SRC_MODULES = [
 
 # This includes the dependencies that lives outside of litert/python/. e.g. litert/tools/
 PACKAGE_DATA = select({
-    "@org_tensorflow//tensorflow:linux_x86_64": [
+    "//litert:linux_x86_64": [
         "//litert/tools:apply_plugin_main",
         "//litert/vendors/google_tensor/compiler:google_tensor_compiler_plugin_so",
         "//litert/vendors/mediatek/compiler:compiler_plugin_so",
         "//litert/vendors/qualcomm/compiler:qnn_compiler_plugin_so",
+        "//litert/vendors/samsung/compiler:compiler_plugin_so",
     ],
     "//conditions:default": [],
 })
@@ -170,12 +174,10 @@ LITERT_RUNTIME_SHARED_LIB = select({
     "@bazel_tools//src/conditions:windows": [
         "//litert/c:litert_runtime_c_api_dll",
     ],
-    "//conditions:default": ["//litert/c:libLiteRt.so"],
-}) + select({
-    "@platforms//os:macos": [
-        "@litert_prebuilts//:macos_arm64/libLiteRt.dylib",
+    "//litert:macos": [
+        "//litert/c:litert_runtime_c_api_dylib",
     ],
-    "//conditions:default": [],
+    "//conditions:default": ["//litert/c:libLiteRt.so"],
 })
 
 py_wheel(

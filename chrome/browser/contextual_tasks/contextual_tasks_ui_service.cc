@@ -5,7 +5,6 @@
 #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
 
 #include <optional>
-#include <string_view>
 
 #include "base/containers/adapters.h"
 #include "base/feature_list.h"
@@ -38,10 +37,10 @@
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/sessions/session_tab_helper_factory.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
-#include "chrome/browser/ui/browser_navigator.h"
-#include "chrome/browser/ui/browser_navigator_params.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
@@ -68,6 +67,7 @@
 #include "components/tabs/public/tab_interface.h"
 #include "components/url_formatter/url_formatter.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/common/url_constants.h"
@@ -148,22 +148,6 @@ bool IsSignInDomain(const GURL& url) {
   return false;
 }
 
-// Returns whether the chrome-native scheme should be used for contextual tasks.
-// On Android we wrap the WebUI and fusebox inside a native page.
-bool ShouldUseChromeNativeScheme() {
-  return BUILDFLAG(IS_ANDROID);
-}
-
-// Returns the host name for the native contextual tasks page only used on
-// Android.
-std::string_view GetNativeContextualTasksHost() {
-#if BUILDFLAG(IS_ANDROID)
-  return chrome::kChromeUINativeContextualTasksHost;
-#else
-  return "";
-#endif
-}
-
 // LINT.IfChange(EntrypointSource)
 
 enum class EntrypointSource {
@@ -202,6 +186,7 @@ ContextualTasksUiService::ContextualTasksUiService(
     ContextualTasksService* contextual_tasks_service,
     signin::IdentityManager* identity_manager,
     AimEligibilityService* aim_eligibility_service,
+    std::unique_ptr<ContextualTasksEligibilityManager> eligibility_manager,
     std::unique_ptr<ContextualTasksCookieSynchronizer> cookie_synchronizer)
     : profile_(profile),
       delegate_(std::move(delegate)),
@@ -210,18 +195,14 @@ ContextualTasksUiService::ContextualTasksUiService(
       aim_eligibility_service_(aim_eligibility_service),
       request_access_token_backoff_(
           &kIgnoreFirstErrorRequestAccessTokenBackoffPolicy),
-      cookie_synchronizer_(std::move(cookie_synchronizer)) {
-  if (contextual_tasks::ShouldEnableCookiePrefetch() &&
-      aim_eligibility_service_) {
-    is_cobrowse_eligible_ = aim_eligibility_service_->IsCobrowseEligible();
-    aim_eligibility_subscription_ =
-        aim_eligibility_service_->RegisterEligibilityChangedCallback(
-            base::BindRepeating(
-                &ContextualTasksUiService::OnAimEligibilityChanged,
-                base::Unretained(this)));
-    if (is_cobrowse_eligible_) {
-      EnsureCookiesSynced();
-    }
+      cookie_synchronizer_(std::move(cookie_synchronizer)),
+      eligibility_manager_(std::move(eligibility_manager)) {
+  if (eligibility_manager_ && contextual_tasks::ShouldEnableCookiePrefetch()) {
+    eligibility_subscription_ =
+        eligibility_manager_->RegisterEligibilityChangedCallback(
+            base::BindRepeating(&ContextualTasksUiService::OnEligibilityChanged,
+                                base::Unretained(this)));
+    OnEligibilityChanged(eligibility_manager_->IsEligible());
   }
 }
 
@@ -404,7 +385,7 @@ void ContextualTasksUiService::OnOAuthTokenReceived(
 void ContextualTasksUiService::ShowOauthErrorDialogForWebContents(
     base::WeakPtr<content::WebContents> web_contents) {
   content::WebUI* webui = web_contents->GetWebUI();
-  if (webui && webui->GetController()) {
+  if (webui && webui->GetController() && webui->GetController()->GetType()) {
     auto* ui_controller = webui->GetController()->GetAs<ContextualTasksUI>();
     if (ui_controller) {
       ui_controller->ShowOauthErrorDialog();
@@ -443,13 +424,12 @@ void ContextualTasksUiService::RunPendingAccessTokenCallbacks(
   }
 }
 
-void ContextualTasksUiService::OnAimEligibilityChanged() {
-  bool is_cobrowse_eligible = aim_eligibility_service_->IsCobrowseEligible();
+void ContextualTasksUiService::OnEligibilityChanged(bool eligible) {
   // Trigger cookie sync only on a transition from false to true.
-  if (is_cobrowse_eligible && !is_cobrowse_eligible_) {
+  if (eligible && !is_eligible_) {
     EnsureCookiesSynced();
   }
-  is_cobrowse_eligible_ = is_cobrowse_eligible;
+  is_eligible_ = eligible;
 }
 
 tabs::TabInterface* ContextualTasksUiService::MaybeFocusExistingOpenTab(
@@ -839,11 +819,14 @@ bool ContextualTasksUiService::HandleNavigation(
     content::OpenURLParams url_params,
     content::WebContents* source_contents,
     bool is_from_embedded_page,
-    bool is_to_new_tab) {
+    bool is_to_new_tab,
+    bool is_same_site_or_from_ui,
+    bool is_mobile_ua) {
   return HandleNavigationImpl(
       std::move(url_params), source_contents,
       tabs::TabInterface::MaybeGetFromContents(source_contents),
-      is_from_embedded_page, is_to_new_tab);
+      is_from_embedded_page, is_to_new_tab, is_same_site_or_from_ui,
+      is_mobile_ua);
 }
 
 void ContextualTasksUiService::GetAccessToken(
@@ -911,20 +894,41 @@ bool ContextualTasksUiService::HandleNavigationImpl(
     content::WebContents* source_contents,
     tabs::TabInterface* tab,
     bool is_from_embedded_page,
-    bool is_to_new_tab) {
+    bool is_to_new_tab,
+    bool is_same_site_or_from_ui,
+    bool is_mobile_ua) {
   OMNIBOX_LOG("nav_trace")
       << "ContextualTasks navigation trace: HandleNavigationImpl called "
          "for URL: "
       << url_params.url;
   // Make sure the user is eligible to use the feature before attempting to
   // intercept.
-  if (!contextual_tasks_service_ ||
-      !contextual_tasks_service_->GetFeatureEligibility().IsEligible()) {
+  if (!eligibility_manager_ ||
+      !eligibility_manager_->IsEligibleWithoutIdentity()) {
     OMNIBOX_LOG("nav_trace")
         << "ContextualTasks navigation trace: HandleNavigationImpl "
            "returning early, not eligible";
     return false;
   }
+
+#if !BUILDFLAG(IS_ANDROID)
+  if (is_mobile_ua) {
+    // Exit cobrowsing if emulating a mobile device. Cobrowse on mobile is
+    // dependent on Android to function correctly.
+    if (IsContextualTasksUrl(url_params.url)) {
+      // Redirect contextual tasks URL to aim page URL.
+      GURL url = GetAiUrlFromWebUIUrl(GetDefaultAiPageUrl(), url_params.url);
+      // Post a task to open the URL.
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(&ContextualTasksUiService::LoadUrlInWebContents,
+                         weak_ptr_factory_.GetWeakPtr(), url,
+                         source_contents->GetWeakPtr()));
+      return true;
+    }
+    return false;
+  }
+#endif
 
   // If the target URL is a contextual tasks "display URL", then replace it with
   // the proper AIM URL.
@@ -946,9 +950,41 @@ bool ContextualTasksUiService::HandleNavigationImpl(
 
     url_params.url = url_params.url.ReplaceComponents(replacements);
   }
-
-  // Allow any navigation to the contextual tasks host.
   if (IsContextualTasksUrl(url_params.url)) {
+    if (is_from_embedded_page) {
+      DCHECK(false) << "Unexpected URL from embedded page " << url_params.url;
+      return true;
+    }
+
+#if !BUILDFLAG(IS_ANDROID)
+    // If the navigation is a back/forward navigation, the resulting URL is a
+    // contextual tasks URL, and the panel is open, this indicates that the user
+    // is navigating back to the full tab contextual tasks page. Instead of
+    // allowing the navigation, move contextual tasks from the panel to a full
+    // tab and close the current tab.
+    bool is_forward_back_navigation =
+        url_params.transition & ui::PAGE_TRANSITION_FORWARD_BACK;
+    if (base::FeatureList::IsEnabled(
+            kContextualTasksBackButtonExpandsSidePanel) &&
+        !url_params.is_renderer_initiated && is_forward_back_navigation &&
+        tab) {
+      auto* controller = contextual_tasks::ContextualTasksPanelController::From(
+          tab->GetBrowserWindowInterface());
+      if (controller->IsPanelOpenForContextualTask()) {
+        base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE,
+            base::BindOnce(
+                &ContextualTasksUiService::OnBackButtonExpandsSidePanel,
+                weak_ptr_factory_.GetWeakPtr(), tab->GetWeakPtr()));
+        OMNIBOX_LOG("nav_trace")
+            << "ContextualTasks navigation trace: HandleNavigationImpl "
+               "closing tab and expanding side panel";
+        return true;
+      }
+    }
+#endif
+
+    // Else, allow any navigation to the contextual tasks host.
     OMNIBOX_LOG("nav_trace")
         << "ContextualTasks navigation trace: HandleNavigationImpl "
            "returning early, navigating to contextual tasks host";
@@ -969,10 +1005,21 @@ bool ContextualTasksUiService::HandleNavigationImpl(
       should_bypass_interception = true;
       bypass_reason = "ncb param";
     } else if (net::GetValueForKeyInQuery(url_params.url, kDebugParam,
-                                        &debug_param_value) &&
+                                          &debug_param_value) &&
                debug_param_value.contains(kDebugNoCobrowseValue)) {
       should_bypass_interception = true;
       bypass_reason = "debug param";
+    }
+
+    // If the page is to AI and the navigation is not same site, apply a param
+    // to the URL to mark it as untrusted. Likewise, remove it if present and
+    // the navigation is same site.
+    if (!is_same_site_or_from_ui) {
+      url_params.url =
+          net::AppendOrReplaceQueryParameter(url_params.url, "cru", "1");
+    } else {
+      url_params.url = net::AppendOrReplaceQueryParameter(url_params.url, "cru",
+                                                          std::nullopt);
     }
   }
 
@@ -986,7 +1033,7 @@ bool ContextualTasksUiService::HandleNavigationImpl(
           FROM_HERE,
           base::BindOnce(&ContextualTasksUiService::LoadUrlInWebContents,
                          weak_ptr_factory_.GetWeakPtr(), url_params.url,
-                         source_contents));
+                         source_contents->GetWeakPtr()));
       return true;
     } else {
       return false;
@@ -1018,18 +1065,23 @@ bool ContextualTasksUiService::HandleNavigationImpl(
       tab ? tab->GetBrowserWindowInterface()
           : webui::GetBrowserWindowInterface(source_contents);
 
-  // Whether the navigation is from forward back navigation and originally from
+  // Whether the navigation is from forward navigation and originally from
   // a link click. `page_transition` can contain both the original navigation
   // information (from link click or typed, etc) and the modified one(from
   // forward/back).
   ui::PageTransition page_transition = url_params.transition;
-  bool is_forward_back_link_navigation =
+  bool is_forward_link_navigation =
       (page_transition & ui::PAGE_TRANSITION_FORWARD_BACK) &&
-      ui::PageTransitionCoreTypeIs(page_transition, ui::PAGE_TRANSITION_LINK);
+      (source_contents->GetController().GetPendingEntryIndex() >
+       source_contents->GetController().GetLastCommittedEntryIndex()) &&
+      (ui::PageTransitionCoreTypeIs(page_transition,
+                                    ui::PAGE_TRANSITION_LINK) ||
+       ui::PageTransitionCoreTypeIs(page_transition,
+                                    ui::PAGE_TRANSITION_RELOAD));
 
   // Intercept any navigation where the wrapping WebContents is the WebUI host
   // unless it is the embedded page.
-  if ((is_from_embedded_page || is_forward_back_link_navigation) &&
+  if ((is_from_embedded_page || is_forward_link_navigation) &&
       IsContextualTasksUrl(source_contents->GetLastCommittedURL())) {
     if (IsShareUrl(url_params.url)) {
       OMNIBOX_LOG("nav_trace")
@@ -1045,9 +1097,8 @@ bool ContextualTasksUiService::HandleNavigationImpl(
       return true;
     }
 
-    // Ignore navigation triggered by UI except forward back link navigation.
-    if (!(url_params.is_renderer_initiated ||
-          is_forward_back_link_navigation)) {
+    // Ignore navigation triggered by UI except forward link navigation.
+    if (!(url_params.is_renderer_initiated || is_forward_link_navigation)) {
       OMNIBOX_LOG("nav_trace")
           << "ContextualTasks navigation trace: HandleNavigationImpl "
              "returning false, not renderer initiated";
@@ -1169,9 +1220,60 @@ bool ContextualTasksUiService::HandleNavigationImpl(
   return false;
 }
 
+#if !BUILDFLAG(IS_ANDROID)
+void ContextualTasksUiService::OnBackButtonExpandsSidePanel(
+    base::WeakPtr<tabs::TabInterface> weak_tab) {
+  if (!weak_tab) {
+    return;
+  }
+  auto* browser = weak_tab->GetBrowserWindowInterface();
+  if (!browser) {
+    return;
+  }
+  auto* controller =
+      contextual_tasks::ContextualTasksPanelController::From(browser);
+  if (controller && controller->IsPanelOpenForContextualTask()) {
+    content::WebContents* side_panel_contents =
+        controller->GetActiveWebContents();
+    controller->MoveTaskUiToNewTab();
+    auto* tab_strip_model = browser->GetTabStripModel();
+    if (tab_strip_model) {
+      int index = tab_strip_model->GetIndexOfTab(weak_tab.get());
+      if (index != TabStripModel::kNoTab) {
+        // Append last committed URL of the original tab to the
+        // side panel WebContents to make the forward navigation
+        // work.
+        if (side_panel_contents) {
+          GURL last_committed_url =
+              weak_tab->GetContents()->GetLastCommittedURL();
+          if (last_committed_url.is_valid() && !last_committed_url.is_empty()) {
+            std::vector<std::unique_ptr<content::NavigationEntry>> entries;
+            entries.push_back(
+                content::NavigationController::CreateNavigationEntry(
+                    last_committed_url, content::Referrer(), std::nullopt,
+                    std::nullopt, ui::PAGE_TRANSITION_LINK, false,
+                    std::string(), browser->GetProfile(), nullptr));
+            side_panel_contents->GetController().PruneAllButLastCommitted();
+            side_panel_contents->GetController().Restore(
+                side_panel_contents->GetController()
+                    .GetLastCommittedEntryIndex(),
+                content::RestoreType::kRestored, &entries);
+          }
+        }
+        tab_strip_model->CloseWebContentsAt(
+            index, TabCloseTypes::CLOSE_EXPAND_SIDE_PANEL);
+      }
+    }
+  }
+}
+#endif
+
 void ContextualTasksUiService::LoadUrlInWebContents(
     const GURL& url,
-    content::WebContents* web_contents) {
+    base::WeakPtr<content::WebContents> web_contents) {
+  if (!web_contents) {
+    return;
+  }
   content::NavigationController::LoadURLParams params(url);
   params.transition_type = ::ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
   web_contents->GetController().LoadURLWithParams(params);
@@ -1214,6 +1316,11 @@ bool ContextualTasksUiService::CookieJarContainsPrimaryAccount() {
   return contextual_tasks::CookieJarContainsPrimaryAccount(identity_manager_);
 }
 
+ContextualTasksEligibilityManager*
+ContextualTasksUiService::GetEligibilityManager() const {
+  return eligibility_manager_.get();
+}
+
 omnibox::ChromeAimEntryPoint
 ContextualTasksUiService::GetInitialEntryPointForTask(
     const base::Uuid& task_id) {
@@ -1225,29 +1332,29 @@ ContextualTasksUiService::GetInitialEntryPointForTask(
 }
 void ContextualTasksUiService::OpenFeedbackUi(BrowserWindowInterface* browser,
                                               const GURL& page_url) {
-  delegate_->OpenFeedbackUi(browser, page_url);
+  if (delegate_) {
+    delegate_->OpenFeedbackUi(browser, page_url);
+  }
 }
+
+void ContextualTasksUiService::ShowUndoSnackbar(
+    BrowserWindowInterface* browser_window_interface) {
+  if (delegate_) {
+    delegate_->ShowUndoSnackbar(browser_window_interface);
+  }
+}
+
 GURL ContextualTasksUiService::GetContextualTaskUrlForTask(
     const base::Uuid& task_id) {
-  GURL url;
-  if (ShouldUseChromeNativeScheme()) {
-    // Final URL format:
-    // chrome-native://contextual-tasks-page?chrome_task_id=<task_id>
-    url = GURL(base::StrCat({content::kChromeNativeScheme,
-                             url::kStandardSchemeSeparator,
-                             GetNativeContextualTasksHost(), "/"}));
-    url = net::AppendQueryParameter(url, kTaskQueryParam,
-                                    task_id.AsLowercaseString());
-  } else {
-    url = GURL(chrome::kChromeUIContextualTasksURL);
-    url = net::AppendQueryParameter(url, kTaskQueryParam,
-                                    task_id.AsLowercaseString());
-  }
+  GURL url(chrome::kChromeUIContextualTasksURL);
 
   std::string host = GetHostForTask(task_id);
   if (!host.empty()) {
     url = net::AppendQueryParameter(url, kChromeHostParam, host);
   }
+
+  url = net::AppendQueryParameter(url, kTaskQueryParam,
+                                  task_id.AsLowercaseString());
 
   omnibox::ChromeAimEntryPoint entry_point =
       GetInitialEntryPointForTask(task_id);
@@ -1374,10 +1481,16 @@ GURL ContextualTasksUiService::GetDefaultAiPageUrlForTask(
 void ContextualTasksUiService::OnTaskChanged(
     BrowserWindowInterface* browser_window_interface,
     content::WebContents* web_contents,
-    const base::Uuid& task_id,
+    const std::optional<base::Uuid>& old_task_id,
+    const std::optional<base::Uuid>& new_task_id,
     bool is_shown_in_tab) {
   if (!browser_window_interface) {
     return;
+  }
+
+  if (delegate_) {
+    delegate_->OnTaskChanged(browser_window_interface, old_task_id,
+                             new_task_id);
   }
 
   ContextualTasksPanelController* controller =
@@ -1388,7 +1501,8 @@ void ContextualTasksUiService::OnTaskChanged(
         ContextualSearchServiceFactory::GetForProfile(profile_.get());
     UpdateContextualSearchWebContentsHelperForTask(
         contextual_search_service, browser_window_interface,
-        contextual_tasks_service_, controller, web_contents, task_id);
+        contextual_tasks_service_, controller, web_contents,
+        new_task_id.value_or(base::Uuid()));
 
     auto* active_task_context_provider =
         ActiveTaskContextProvider::From(browser_window_interface);
@@ -1398,11 +1512,11 @@ void ContextualTasksUiService::OnTaskChanged(
   } else {  // !is_shown_in_tab
     // If a new thread is started in the panel, affiliated tabs should change
     // their thread to the new one.
-    base::Uuid new_task_id = task_id;
-    if (!task_id.is_valid()) {
+    base::Uuid final_task_id = new_task_id.value_or(base::Uuid());
+    if (!final_task_id.is_valid()) {
       // If the panel is in zero state, create an empty task.
       ContextualTask task = contextual_tasks_service_->CreateTask();
-      new_task_id = task.GetTaskId();
+      final_task_id = task.GetTaskId();
     }
 
     TabListInterface* tab_list =
@@ -1420,11 +1534,28 @@ void ContextualTasksUiService::OnTaskChanged(
           contextual_tasks_service_->GetTabsAssociatedWithTask(
               current_task->GetTaskId());
       for (const auto& id : tab_ids) {
-        contextual_tasks_service_->AssociateTabWithTask(new_task_id, id);
+        contextual_tasks_service_->AssociateTabWithTask(final_task_id, id);
       }
     }
 
-    controller->OnTaskChanged(web_contents, new_task_id);
+    controller->OnTaskChanged(web_contents, final_task_id);
+  }
+}
+
+void ContextualTasksUiService::OnWebUIReady(
+    BrowserWindowInterface* browser_window_interface,
+    const base::Uuid& task_id,
+    content::WebContents* web_contents) {
+  if (delegate_) {
+    delegate_->OnWebUIReady(browser_window_interface, task_id, web_contents);
+  }
+}
+
+void ContextualTasksUiService::OnWebUIDestroyed(
+    BrowserWindowInterface* browser_window_interface,
+    const std::optional<base::Uuid>& task_id) {
+  if (delegate_) {
+    delegate_->OnWebUIDestroyed(browser_window_interface, task_id);
   }
 }
 
@@ -1484,6 +1615,12 @@ void ContextualTasksUiService::StartTaskUiInSidePanel(
         session_handle) {
   CHECK(!url.is_empty());
   CHECK(contextual_tasks_service_);
+
+  // Abort if the tab is no longer active to prevent opening the panel on the
+  // wrong tab.
+  if (!tab_interface || !tab_interface->IsActivated()) {
+    return;
+  }
 
   // Get the controller for the current window.
   auto* controller =
@@ -1559,6 +1696,12 @@ void ContextualTasksUiService::StartTaskUiInSidePanelWithErrorPage(
     tabs::TabInterface* tab_interface,
     std::unique_ptr<contextual_search::ContextualSearchSessionHandle>
         session_handle) {
+  // Abort if the tab is no longer active to prevent opening the panel on the
+  // wrong tab.
+  if (!tab_interface || !tab_interface->IsActivated()) {
+    return;
+  }
+
   // Create a new task.
   ContextualTask task = contextual_tasks_service_->CreateTask();
   auto* controller =
@@ -1607,12 +1750,6 @@ bool ContextualTasksUiService::IsPendingErrorPage(const base::Uuid& task_id) {
 }
 
 bool ContextualTasksUiService::IsContextualTasksUrl(const GURL& url) {
-  if (ShouldUseChromeNativeScheme()) {
-    if (url.scheme() == content::kChromeNativeScheme &&
-        url.host() == GetNativeContextualTasksHost()) {
-      return true;
-    }
-  }
   return url.scheme() == content::kChromeUIScheme &&
          url.host() == chrome::kChromeUIContextualTasksHost;
 }
@@ -1693,7 +1830,6 @@ GURL ContextualTasksUiService::CopyParamsFromWebUIUrl(const GURL& base_url,
       }
     }
   }
-
   // Now add all other params from the WebUI URL.
   net::QueryIterator it(webui_url);
   while (!it.IsAtEnd()) {
@@ -1707,6 +1843,25 @@ GURL ContextualTasksUiService::CopyParamsFromWebUIUrl(const GURL& base_url,
   }
 
   return aim_url;
+}
+
+GURL ContextualTasksUiService::GetAiUrlFromWebUIUrl(const GURL& base_url,
+                                                    const GURL& webui_url) {
+  GURL url = CopyParamsFromWebUIUrl(base_url, webui_url);
+
+  std::string host_value;
+  // If there is the chrome_host param in the URL, use it to set the host of
+  // the AI url.
+  if (net::GetValueForKeyInQuery(url, kChromeHostParam, &host_value) &&
+      !host_value.empty()) {
+    GURL::Replacements replacements;
+    replacements.SetHostStr(host_value);
+    url = url.ReplaceComponents(replacements);
+  }
+
+  // Remove kChromeHostParam from the new url if it exists.
+  return net::AppendOrReplaceQueryParameter(url, kChromeHostParam,
+                                            std::nullopt);
 }
 
 void ContextualTasksUiService::OnLensOverlayStateChanged(
@@ -1817,7 +1972,13 @@ void ContextualTasksUiService::OnImageClickedFromSourcesMenu(
 }
 
 bool ContextualTasksUiService::IsAllowedHost(const GURL& url) {
-  if (net::SchemefulSite::IsSameSite(url, GURL(kAiPageHost))) {
+  // TODO(crbug.com/498566984): Remove this once the AimEligibilityService tells
+  //                            us which hosts to intercept.
+  bool is_lens_debug_host = url.host() == "lndb.corp.google.com" ||
+                            url.host() == "lndb-autopush.corp.google.com";
+  if (net::SchemefulSite::IsSameSite(url, GURL(kAiPageHost)) &&
+      !is_lens_debug_host) {
+    // Exclude lens debugging hosts.
     return true;
   }
   std::string forced_host = GetForcedEmbeddedPageHost();

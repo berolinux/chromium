@@ -6,6 +6,7 @@
 // This Source Code Form is subject to the terms of the Mozilla
 // Public License v. 2.0. If a copy of the MPL was not distributed
 // with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
 
 #ifndef EIGEN_CXX11_TENSOR_TENSOR_DIMENSIONS_H
 #define EIGEN_CXX11_TENSOR_TENSOR_DIMENSIONS_H
@@ -200,7 +201,6 @@ struct DSizes : array<DenseIndex, NumDims> {
   template <typename OtherIndex>
   EIGEN_DEVICE_FUNC explicit DSizes(
       const array<OtherIndex, NumDims>& other,
-      // Default template parameters require c++11.
       std::enable_if_t<
           internal::is_same<DenseIndex, typename internal::promote_index_type<DenseIndex, OtherIndex>::type>::value,
           void*> = 0) {

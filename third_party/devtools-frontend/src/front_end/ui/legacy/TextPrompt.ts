@@ -251,7 +251,7 @@ export class TextPrompt extends Common.ObjectWrapper.ObjectWrapper<EventTypes> i
   private proxyElementDisplay: string;
   private autocompletionTimeout: number;
   #title: string;
-  private queryRange: TextUtils.TextRange.TextRange|null;
+  protected queryRange: TextUtils.TextRange.TextRange|null;
   private previousText: string;
   private currentSuggestion: Suggestion|null;
   private completionRequestId: number;
@@ -598,7 +598,8 @@ export class TextPrompt extends Common.ObjectWrapper.ObjectWrapper<EventTypes> i
 
   private acceptSuggestionOnStopCharacters(key: string): boolean {
     if (!this.currentSuggestion || !this.queryRange || key.length !== 1 ||
-        !this.completionStopCharacters?.includes(key)) {
+        !this.completionStopCharacters?.includes(key) ||
+        this.currentSuggestion.disableAcceptSuggestionOnStopCharacters) {
       return false;
     }
 

@@ -356,8 +356,6 @@ export class MainImpl {
     });
     this.#migrateValueFromLegacyToHostExperiment(
         Root.ExperimentNames.ExperimentName.PROTOCOL_MONITOR, protocolMonitorExperiment);
-    Root.Runtime.experiments.register(
-        Root.ExperimentNames.ExperimentName.SAMPLING_HEAP_PROFILER_TIMELINE, 'Sampling heap profiler timeline');
 
     // Timeline
     Root.Runtime.experiments.register(
@@ -371,12 +369,6 @@ export class MainImpl {
         Root.ExperimentNames.ExperimentName.INSTRUMENTATION_BREAKPOINTS, 'Instrumentation breakpoints');
     Root.Runtime.experiments.register(
         Root.ExperimentNames.ExperimentName.USE_SOURCE_MAP_SCOPES, 'Use scope information from source maps');
-
-    // Advanced Perceptual Contrast Algorithm.
-    Root.Runtime.experiments.register(
-        Root.ExperimentNames.ExperimentName.APCA,
-        'Advanced Perceptual Contrast Algorithm (APCA) replacing previous contrast ratio and AA/AAA guidelines',
-        'https://developer.chrome.com/blog/new-in-devtools-89/#apca');
 
     // Font Editor
     Root.Runtime.experiments.register(

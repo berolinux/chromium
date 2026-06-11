@@ -3,58 +3,36 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+"""Script to build and upload WebPageReplay Go binaries to Cloud Storage.
+
+It builds binaries for all supported platforms, computes their hashes,
+and uploads them to Cloud Storage if they differ from the hashes recorded
+in binary_dependencies.json.
+"""
+
+import argparse
 import hashlib
 import json
+import logging
 import os
-import re
-import shutil
+import pathlib
 import subprocess
 import sys
 import tempfile
 
-_MIN_GO_VERSION = [1, 21]
-_REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_WPR_GO_DIR = os.path.join(_REPO_DIR, 'src')
+_REPO_DIR = pathlib.Path(__file__).resolve().parents[1]
+_SRC_DIR = _REPO_DIR / 'src'
+_GO_COMPILER_PATH = _REPO_DIR / 'third_party' / 'golang' / 'bin' / 'go'
 _SUPPORTED_PLATFORMS = (('win', 'x86'), ('mac', 'arm64'), ('mac', 'x86_64'),
                         ('linux', 'x86_64'), ('win', 'AMD64'),
                         ('linux', 'armv7l'), ('linux', 'aarch64'))
-
-
-def upload_dependency(dependency, dep_local_path, os_name, os_arch):
-    with open(dep_local_path, 'rb') as file:
-        hash = hashlib.sha1(file.read()).hexdigest()
-    subprocess.check_call([
-        'gsutil.py', 'cp', dep_local_path,
-        f'gs://chromium-telemetry/binary_dependencies/{dependency}_{hash}'
-    ])
-    json_path = os.path.join(_REPO_DIR, 'scripts', 'binary_dependencies.json')
-    with open(json_path) as file:
-        deps_data = json.load(file)
-    deps_data[dependency][f'{os_name}_{os_arch}']['cloud_storage_hash'] = hash
-    with open(json_path, 'w') as file:
-        json.dump(deps_data, file, indent=2)
-        file.write('\n')
-
-
-def check_go_version():
-    try:
-        out = subprocess.check_output(['go', 'version']).decode()
-    except subprocess.CalledProcessError:
-        out = 'no go binary found'
-    match = re.findall(r'go(\d+).(\d+)', out)
-    assert len(match) > 0, ('Unable to parse go version from "%s"' % out)
-    version = [int(match[0][0]), int(match[0][1])]
-    assert (version[0] > _MIN_GO_VERSION[0]
-            or (version[0] == _MIN_GO_VERSION[0]
-                and version[1] >= _MIN_GO_VERSION[1])), (
-                    'Require go version %s or higher. Found: %s' %
-                    (_MIN_GO_VERSION, version))
+_CHECK_ONLY_FLAG = '--check-only'
 
 
 # GOARCH in the build command expects values that differ from the keys in
 # binary_dependencies.json. Changing the keys to match GOARCH would require
 # touching all consumers of the JSON.
-def compute_go_arch(os_arch):
+def _compute_go_arch(os_arch):
     # go build command recognizes 'amd64' but not 'x86_64', so we switch x86_64
     # to amd64 string here.
     # The two names can be used interchangbly, see:
@@ -80,7 +58,7 @@ def compute_go_arch(os_arch):
 # GOOS in the build command expects values that differ from the keys in
 # binary_dependencies.json. Changing the keys to match GOOS would require
 # touching all consumers of the JSON.
-def compute_go_os(os_name):
+def _compute_go_os(os_name):
     # go build command recognizes 'darwin' but not 'mac'.
     if os_name == 'mac':
         return 'darwin'
@@ -91,75 +69,106 @@ def compute_go_os(os_name):
     return os_name
 
 
-def build_and_upload_go_binary(binary_name, os_name, os_arch):
-    if (os_name, os_arch) not in _SUPPORTED_PLATFORMS:
-        raise NotImplementedError('OS = %s, ARCH = %s is not supported' %
-                                  (os_name, os_arch))
-
-    check_go_version()
-
-    print('Build %s binary for OS %s, ARCH: %s' %
-          (binary_name, os_name, os_arch))
-    try:
-        # We want to build wpr go binaries from the local source. We do this by
-        # making a temporary GOPATH that symlinks to our local directory.
-        go_path_dir = tempfile.mkdtemp()
-        repo_dir = os.path.join(go_path_dir, 'src/go.chromium.org')
-        os.makedirs(repo_dir)
-        os.symlink(_REPO_DIR, os.path.join(repo_dir, 'webpagereplay'))
-
-        env = os.environ.copy()
-        env['GOPATH'] = go_path_dir
-        env['GOOS'] = compute_go_os(os_name)
-        env['GOARCH'] = compute_go_arch(os_arch)
-        env['CGO_ENABLED'] = '0'
-
-        print('GOPATH=%s' % go_path_dir)
-        print('CWD=%s' % _WPR_GO_DIR)
-
-        get_cmd = ['go', 'get', '-d', './...']
-        print('Running get command: %s' % ' '.join(get_cmd))
-        subprocess.check_call(get_cmd, env=env, cwd=_WPR_GO_DIR)
-
-        # Build in `go_path_dir`, so the binaries are deleted by the end.
-        binary_file = (os.path.join(go_path_dir, '%s.exe' %
-                                    binary_name) if os_name == 'win' else
-                       os.path.join(go_path_dir, binary_name))
-        build_cmd = [
-            'go', 'build', '-v', '-trimpath', '-o', binary_file,
-            '%s.go' % binary_name
-        ]
-        print('Running build command: %s' % ' '.join(build_cmd))
-        subprocess.check_call(build_cmd, env=env, cwd=_WPR_GO_DIR)
-
-        clean_cmd = ['go', 'clean', '-modcache']
-        print('Running clean command: %s' % ' '.join(clean_cmd))
-        subprocess.check_call(clean_cmd, env=env, cwd=_WPR_GO_DIR)
-
-    except:
-        if go_path_dir:
-            shutil.rmtree(go_path_dir)
-        raise
-
-    print('Upload %s binary dependency for OS %s, ARCH: %s' %
-          (binary_name, os_name, os_arch))
-    upload_dependency('%s_go' % binary_name,
-                      binary_file,
-                      os_name=os_name,
-                      os_arch=os_arch)
-    shutil.rmtree(go_path_dir)
+def _run(cmd, env=None, stdout=None, stderr=None):
+    if env is None:
+        env = {}
+    env_str = " ".join([f"{k}={v}" for k, v in env.items()])
+    cmd_str = " ".join(cmd)
+    logging.info(f'{env_str} {cmd_str}')
+    subprocess.check_call(cmd,
+                          env=os.environ.copy() | env,
+                          stdout=stdout,
+                          stderr=stderr)
 
 
+def _build_go_binary(binary_name, os_name, os_arch, go_path_dir):
+    out_dir = go_path_dir / f'{os_name}_{os_arch}'
+    # exist_ok=True because there's more than one binary_name per (OS, arch).
+    out_dir.mkdir(exist_ok=True)
+    binary_file = out_dir / binary_name
+    if os_name == 'win':
+        binary_file = binary_file.with_suffix('.exe')
+    _run(
+        # -trimpath and -buildvcs=false are required for deterministic builds
+        # (stable binary hash).
+        [
+            str(_GO_COMPILER_PATH), 'build', '-C',
+            str(_SRC_DIR), '-trimpath', '-buildvcs=false', '-o',
+            str(binary_file), f'{binary_name}.go'
+        ],
+        {
+            'GOPATH': str(go_path_dir),
+            'GOOS': _compute_go_os(os_name),
+            'GOARCH': _compute_go_arch(os_arch),
+            'CGO_ENABLED': '0',
+        })
+    return binary_file
 
 
 def main():
-    for os_name, os_arch in _SUPPORTED_PLATFORMS:
-        # wpr is the wpr binary for recording and replaying network traffic to
-        # allow for consistent and hermetic tests.
-        build_and_upload_go_binary('wpr', os_name, os_arch)
-        # httparchive is the wpr binary for interrogating and editing a wpr
-        # archive that was previously recorded.
-        build_and_upload_go_binary('httparchive', os_name, os_arch)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        _CHECK_ONLY_FLAG,
+        action='store_true',
+        help='Check if binaries are up to date without uploading')
+    parser.add_argument('--verbose',
+                        action='store_true',
+                        help='Enable verbose logging')
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.ERROR)
+    json_path = _REPO_DIR / 'scripts' / 'binary_dependencies.json'
+    with open(json_path) as file:
+        deps_data = json.load(file)
+    with tempfile.TemporaryDirectory() as go_path_str:
+        go_path_dir = pathlib.Path(go_path_str)
+        repo_symlink_dir = go_path_dir / 'src' / 'go.chromium.org'
+        repo_symlink_dir.mkdir(parents=True)
+        (repo_symlink_dir / 'webpagereplay').symlink_to(_REPO_DIR)
+        # `go get` prints useless "downloading..." to stderr, so that's why
+        # that's the one set to DEVNULL here instead of stdout.
+        # TODO(crbug.com/495366518): We still want real errors to be displayed
+        # by default. Figure out a replacement.
+        _run([str(_GO_COMPILER_PATH), 'get', '-C',
+              str(_SRC_DIR), './...'],
+             env={'GOPATH': str(go_path_dir)},
+             stderr=None if args.verbose else subprocess.DEVNULL)
+        for os_name, os_arch in _SUPPORTED_PLATFORMS:
+            for binary_name in ('wpr', 'httparchive'):
+                binary_file = _build_go_binary(binary_name, os_name, os_arch,
+                                               go_path_dir)
+                with open(binary_file, 'rb') as file:
+                    out_hash = hashlib.sha1(file.read()).hexdigest()
+                bin_key = f'{binary_name}_go'
+                platform_key = f'{os_name}_{os_arch}'
+                hash_key = 'cloud_storage_hash'
+                if deps_data[bin_key][platform_key][hash_key] == out_hash:
+                    continue
+
+                if args.check_only:
+                    logging.error(
+                        f'{binary_name} outdated for {os_name} {os_arch}. Run '
+                        f'{pathlib.Path(__file__).name} without '
+                        f'{_CHECK_ONLY_FLAG} to update.')
+                    return 1
+
+                cmd = ['gsutil.py']
+                if not args.verbose:
+                    cmd.append('-q')
+                cmd.extend([
+                    'cp',
+                    str(binary_file),
+                    'gs://chromium-telemetry/binary_dependencies/'
+                    f'{bin_key}_{out_hash}'
+                ])
+                _run(cmd)
+                deps_data[bin_key][platform_key][hash_key] = out_hash
+
+    if not args.check_only:
+        with open(json_path, 'w') as file:
+            json.dump(deps_data, file, indent=2)
+            file.write('\n')
+
+    return 0
 
 
 if __name__ == '__main__':

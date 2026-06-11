@@ -6,6 +6,7 @@
     "isolated_scripts": [
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -38,7 +39,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -63,6 +64,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -95,7 +97,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -115,6 +117,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -147,7 +150,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -172,6 +175,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -204,7 +208,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -229,6 +233,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -261,7 +266,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -281,6 +286,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -313,7 +319,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -338,6 +344,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -370,7 +377,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -390,6 +397,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -422,7 +430,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -447,6 +455,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -479,7 +488,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -499,6 +508,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -531,7 +541,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -556,6 +566,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -588,7 +599,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -613,6 +624,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -645,7 +657,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -665,6 +677,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -697,7 +710,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -722,6 +735,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -754,7 +768,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -774,6 +788,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -806,7 +821,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -831,6 +846,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -863,7 +879,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -888,6 +904,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -920,7 +937,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -940,6 +957,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -972,7 +990,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -997,6 +1015,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1029,7 +1048,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1049,6 +1068,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1081,7 +1101,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1106,6 +1126,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1138,7 +1159,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1160,6 +1181,7 @@
         "args": [
           "--clones",
           "2",
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1193,7 +1215,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1221,6 +1243,7 @@
         "args": [
           "--clones",
           "2",
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1254,7 +1277,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1275,6 +1298,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -1307,7 +1331,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1332,6 +1356,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1364,7 +1389,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1389,6 +1414,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1421,7 +1447,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1441,6 +1467,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1473,7 +1500,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1498,6 +1525,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1530,7 +1558,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1550,6 +1578,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -1582,7 +1611,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1607,6 +1636,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1639,7 +1669,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1664,6 +1694,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1696,7 +1727,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1716,6 +1747,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1748,7 +1780,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1774,6 +1806,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1806,7 +1839,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1827,6 +1860,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -1859,7 +1893,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1884,6 +1918,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -1916,7 +1951,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1936,6 +1971,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -1968,7 +2004,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -1993,6 +2029,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2025,7 +2062,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2050,6 +2087,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2082,7 +2120,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2102,6 +2140,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2135,7 +2174,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2160,6 +2199,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2193,7 +2233,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2213,6 +2253,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -2245,7 +2286,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2270,6 +2311,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2302,7 +2344,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2327,6 +2369,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2359,7 +2402,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2379,6 +2422,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -2411,7 +2455,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2436,6 +2480,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2468,7 +2513,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2493,6 +2538,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2525,7 +2571,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2545,6 +2591,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -2577,7 +2624,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2602,6 +2649,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2634,7 +2682,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2659,6 +2707,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2691,7 +2740,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2711,6 +2760,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2743,7 +2793,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2768,6 +2818,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2800,7 +2851,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2820,6 +2871,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -2852,7 +2904,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2877,6 +2929,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -2909,7 +2962,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2929,6 +2982,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -2961,7 +3015,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -2986,6 +3040,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -3018,7 +3073,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3043,6 +3098,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -3075,7 +3131,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3095,6 +3151,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -3127,7 +3184,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3152,6 +3209,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -3184,7 +3242,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3204,6 +3262,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPad Pro 13-inch (M4)",
           "--version",
@@ -3236,7 +3295,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3261,6 +3320,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -3293,7 +3353,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3318,6 +3378,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -3350,7 +3411,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3370,6 +3431,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 15",
           "--version",
@@ -3402,7 +3464,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {
@@ -3427,6 +3489,7 @@
       },
       {
         "args": [
+          "--use-simulator-cache",
           "--platform",
           "iPhone 16",
           "--version",
@@ -3459,7 +3522,7 @@
           ],
           "dimensions": {
             "cpu": "arm64",
-            "os": "Mac-15"
+            "os": "Mac-15|Mac-26"
           },
           "named_caches": [
             {

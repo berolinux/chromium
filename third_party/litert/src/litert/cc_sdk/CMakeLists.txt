@@ -61,6 +61,12 @@ file(READ ${CMAKE_CURRENT_SOURCE_DIR}/litert_cc_sdk_srcs.txt FILE_CONTENTS)
 string(REGEX REPLACE "[ \t\r\n]+" ";" LITERT_CC_SRCS "${FILE_CONTENTS}")
 list(REMOVE_ITEM LITERT_CC_SRCS "")
 
+if(NOT WIN32)
+    list(REMOVE_ITEM LITERT_CC_SRCS litert/cc/internal/scoped_file_win.cc)
+else()
+    list(REMOVE_ITEM LITERT_CC_SRCS litert/cc/internal/scoped_file_posix.cc)
+endif()
+
 # Core C++ API library
 add_library(litert_cc_api STATIC
     ${LITERT_CC_SRCS}
@@ -112,4 +118,22 @@ target_link_libraries(run_model_simple
         absl::log_internal_check_op
         absl::string_view
         absl::span
+)
+
+# dump_model_simple target for testing.
+add_executable(dump_model_simple
+    litert/tools/dump_model_simple.cc
+)
+
+target_include_directories(dump_model_simple
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(dump_model_simple
+    PRIVATE
+        litert_cc_api
+        absl::span
+        absl::log
+        absl::log_internal_check_op
 )

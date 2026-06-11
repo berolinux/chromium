@@ -95,7 +95,7 @@ def find_cl_builds(cl_number, patchset=None, host=None):
     } for b in result['builds'] if b['status'] not in ('SUCCESS', 'STARTED')]
 
 
-def list_failures(build_id, limit=500):
+def list_failures(build_id, limit=None):
     """Lists failing and flaky test variants for a build, grouped by task."""
     if build_id.startswith('b'):
         build_id = build_id[1:]
@@ -118,7 +118,8 @@ def list_failures(build_id, limit=500):
 
         test_variants.extend(result.get('testVariants', []))
 
-        if 'nextPageToken' not in result or len(test_variants) >= limit:
+        if 'nextPageToken' not in result or (limit is not None
+                                             and len(test_variants) >= limit):
             break
         payload['pageToken'] = result['nextPageToken']
 
@@ -153,7 +154,7 @@ def list_failures(build_id, limit=500):
     return tasks
 
 
-def fetch_log_snippet(res_name):
+def fetch_log_snippet(res_name, raw=False):
     """Fetches a filtered snippet of the failure log."""
     payload = {'parent': res_name}
     result = run_prpc('results.api.luci.app',
@@ -174,10 +175,16 @@ def fetch_log_snippet(res_name):
     except Exception as e:
         return f"Error fetching log: {e}"
 
+    if raw:
+        return output
+
     # Filter for interesting lines
     lines = output.splitlines()
     # Prioritize certain errors
-    patterns = [r"AssertionError", r"FATAL", r"Exception", r"FAILED", r"FAIL"]
+    patterns = [
+        r"AssertionError", r"FATAL", r"Exception", r"FAILED", r"FAIL",
+        r"Leaking"
+    ]
     combined_pattern = "|".join(patterns)
 
     interesting_indices = [
@@ -235,11 +242,14 @@ def main():
     # list-failures
     p = subparsers.add_parser('list-failures')
     p.add_argument('--build-id', required=True)
-    p.add_argument('--limit', type=int, default=500)
+    p.add_argument('--limit', type=int, default=None)
 
     # fetch-log
     p = subparsers.add_parser('fetch-log')
     p.add_argument('--res', required=True)
+    p.add_argument('--raw',
+                   action='store_true',
+                   help='Return full log without filtering')
 
     args = parser.parse_args()
 
@@ -256,7 +266,7 @@ def main():
     elif args.command == 'list-failures':
         print(json.dumps(list_failures(args.build_id, args.limit), indent=2))
     elif args.command == 'fetch-log':
-        print(fetch_log_snippet(args.res))
+        print(fetch_log_snippet(args.res, args.raw))
 
 
 if __name__ == '__main__':

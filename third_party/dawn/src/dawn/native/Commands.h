@@ -97,8 +97,8 @@ struct TimestampWrites {
     ~TimestampWrites();
 
     Ref<QuerySetBase> querySet;
-    uint32_t beginningOfPassWriteIndex = wgpu::kQuerySetIndexUndefined;
-    uint32_t endOfPassWriteIndex = wgpu::kQuerySetIndexUndefined;
+    QueryIndex beginningOfPassWriteIndex = kQuerySetIndexUndefinedTyped;
+    QueryIndex endOfPassWriteIndex = kQuerySetIndexUndefinedTyped;
 };
 
 struct BeginComputePassCmd {
@@ -114,7 +114,7 @@ struct BeginOcclusionQueryCmd {
     ~BeginOcclusionQueryCmd();
 
     Ref<QuerySetBase> querySet;
-    uint32_t queryIndex;
+    QueryIndex queryIndex;
 };
 
 struct RenderPassColorAttachmentInfo {
@@ -320,7 +320,7 @@ struct EndOcclusionQueryCmd {
     ~EndOcclusionQueryCmd();
 
     Ref<QuerySetBase> querySet;
-    uint32_t queryIndex;
+    QueryIndex queryIndex;
 };
 
 struct EndRenderPassCmd {
@@ -342,7 +342,7 @@ struct ClearBufferCmd {
 };
 
 struct InsertDebugMarkerCmd {
-    uint32_t length;
+    size_t length;
 };
 
 struct PixelLocalStorageBarrierCmd {};
@@ -350,7 +350,7 @@ struct PixelLocalStorageBarrierCmd {};
 struct PopDebugGroupCmd {};
 
 struct PushDebugGroupCmd {
-    uint32_t length;
+    size_t length;
 };
 
 struct ResolveQuerySetCmd {
@@ -358,8 +358,8 @@ struct ResolveQuerySetCmd {
     ~ResolveQuerySetCmd();
 
     Ref<QuerySetBase> querySet;
-    uint32_t firstQuery;
-    uint32_t queryCount;
+    QueryIndex firstQuery;
+    QueryIndex queryCount;
     Ref<BufferBase> destination;
     uint64_t destinationOffset;
 };
@@ -452,7 +452,7 @@ struct WriteTimestampCmd {
     ~WriteTimestampCmd();
 
     Ref<QuerySetBase> querySet;
-    uint32_t queryIndex;
+    QueryIndex queryIndex;
 };
 
 // This needs to be called before the CommandIterator is freed so that the Ref<> present in
@@ -465,7 +465,7 @@ void FreeCommands(CommandIterator* commands);
 void SkipCommand(CommandIterator* commands, Command type);
 
 // Helper function to copy a wgpu::StringView into a safely null-terminated C-string in commands.
-const char* AddNullTerminatedString(CommandAllocator* allocator, StringView s, uint32_t* length);
+const char* AddNullTerminatedString(CommandAllocator* allocator, StringView s, size_t* length);
 
 }  // namespace dawn::native
 

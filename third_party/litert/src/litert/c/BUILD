@@ -12,14 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# copybara:uncomment load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@bazel_skylib//lib:selects.bzl", "selects")
-
-# copybara:uncomment_begin(google-only)
-# load("@build_bazel_rules_apple//apple:macos.bzl", "macos_dylib", "macos_unit_test")
-# copybara:uncomment_end_and_comment_begin
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple:macos.bzl", "macos_dylib")
-# copybara:comment_end
 
 # copybara:uncomment load("//devtools/deps/check:deps_check.bzl", "check_dependencies")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
@@ -27,6 +22,8 @@ load("@rules_cc//cc:cc_import.bzl", "cc_import")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(
     "//litert/build_common:litert_build_defs.bzl",
     "copy_file",
@@ -46,7 +43,6 @@ load(
     "litert_metal_linkopts",
     "litert_metal_opts",
 )
-# copybara:uncomment load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 
 LITERT_MIN_IOS_VERSION = "14.0"
 
@@ -148,6 +144,7 @@ litert_c_api_library(
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/synchronization",
         "@com_google_absl//absl/types:span",
+        "//litert/c/internal:litert_logging",
         "//litert/cc:litert_macros",
         "//litert/core:environment",
         "//litert/runtime/accelerators:auto_registration",
@@ -757,6 +754,7 @@ cc_test(
     linkopts = ["-ldl"],
     deps = LITERT_C_API_COMMON_DEPS + [
         ":litert_profiler_event",
+        "//litert/c/internal:litert_runtime_context_testonly",
         "//litert/c/options:litert_compiler_options",
         "//litert/c/options:litert_runtime_options",
         "//litert/c/options:litert_webnn_options",
@@ -767,8 +765,8 @@ cc_test(
 cc_library(
     name = "litert_runtime_c_api_so_shim",
     linkopts = select({
-        "@platforms//os:macos": [],
-        "@platforms//os:ios": [],
+        "//litert:macos": [],
+        "//litert:ios": [],
         "//conditions:default": ["-Wl,--undefined-glob=LiteRt*"],
     }),
     deps = LITERT_C_API_COMMON_DEPS,
@@ -780,10 +778,19 @@ cc_shared_library(
     additional_linker_inputs = export_lrt_runtime_only_script(),
     shared_lib_name = "libLiteRt.so",
     user_link_flags = export_lrt_runtime_only_linkopt() + select({
-        "@platforms//os:macos": ["-Wl,-install_name,@rpath/libLiteRt.so"],
+        "//litert:macos": ["-Wl,-install_name,@rpath/libLiteRt.so"],
         "//conditions:default": ["-Wl,-soname=libLiteRt.so"],
     }) + litert_android_linkopts(),
     deps = [":litert_runtime_c_api_so_shim"],
+)
+
+sh_test(
+    name = "litert_runtime_c_api_so_symbol_test",
+    srcs = ["litert_runtime_c_api_so_symbol_test.sh"],
+    data = [
+        "litert_runtime_c_api_so_symbols.txt",
+        ":libLiteRt.so",
+    ],
 )
 
 macos_dylib(
@@ -869,8 +876,8 @@ exports_files(srcs = ["windows_exported_symbols.def"])
 cc_library(
     name = "litert_tflite_runtime_c_api_so_shim",
     linkopts = select({
-        "@platforms//os:macos": [],
-        "@platforms//os:ios": [],
+        "//litert:macos": [],
+        "//litert:ios": [],
         "//conditions:default": ["-Wl,--undefined-glob=LiteRt*"],
     }),
     deps = LITERT_C_API_COMMON_DEPS + [
@@ -893,19 +900,18 @@ cc_shared_library(
     deps = [":litert_tflite_runtime_c_api_so_shim"],
 )
 
-SELECT_LITERT_RUNTIME_C_API_SO = select({
+SELECT_LITERT_RUNTIME_C_API_SHARED_LIB = select({
     ":resolve_symbols_in_exec": [],
-    "@platforms//os:ios": [":litert_runtime_c_api_dylib"],
-    ":litert_macos_wheel_use_so": [":litert_runtime_c_api_so"],
-    "@platforms//os:macos": [":litert_runtime_c_api_dylib"],
-    "@platforms//os:windows": [],
+    "//litert:ios": [":litert_runtime_c_api_dylib"],
+    "//litert:macos": [":litert_runtime_c_api_dylib"],
+    "//litert:windows": [],
     "//conditions:default": [":litert_runtime_c_api_so"],
 })
 
 # Allows referring to the above as a target with the name :libLiteRt.so.
 filegroup(
     name = "libLiteRt.so",
-    srcs = SELECT_LITERT_RUNTIME_C_API_SO,
+    srcs = SELECT_LITERT_RUNTIME_C_API_SHARED_LIB,
     visibility = ["//litert:litert_public"],
 )
 
@@ -930,12 +936,6 @@ selects.config_setting_group(
     ],
 )
 
-config_setting(
-    name = "litert_macos_wheel_use_so",
-    constraint_values = ["@platforms//os:macos"],
-    define_values = {"litert_macos_wheel_use_so": "true"},
-)
-
 filegroup(
     name = "c_api_headers",
     srcs = glob(
@@ -948,7 +948,7 @@ filegroup(
 # This is cc_library target based on `libLiteRt.so`.
 cc_library(
     name = "litert_runtime_c_api_shared_lib",
-    srcs = SELECT_LITERT_RUNTIME_C_API_SO,
+    srcs = SELECT_LITERT_RUNTIME_C_API_SHARED_LIB,
     hdrs = [
         ":c_api_headers",
         "//litert/c/internal:internal_headers",
@@ -958,8 +958,8 @@ cc_library(
         "//tflite/core/c:headers_filegroup",
     ],
     linkopts = select({
-        "@platforms//os:ios": ["-Wl,-rpath,@loader_path"],
-        "@platforms//os:macos": ["-Wl,-rpath,@loader_path"],
+        "//litert:ios": ["-Wl,-rpath,@loader_path"],
+        "//litert:macos": ["-Wl,-rpath,@loader_path"],
         "//conditions:default": [],
     }),
     linkstatic = 1,
@@ -980,7 +980,7 @@ cc_library(
         "//litert/build_common:build_config",
     ] + gles_headers() + select({
         ":resolve_symbols_in_exec": [],
-        "@platforms//os:windows": [":litert_runtime_c_api_import"],
+        "//litert:windows": [":litert_runtime_c_api_import"],
         "//conditions:default": [],
     }),
 )
@@ -995,37 +995,29 @@ cc_library(
 
 exports_files(srcs = glob(["litert_*.h"]))
 
-# copybara:uncomment_begin(google-only)
-# objc_library(
-#     name = "litert_tensor_buffer_test_library",
-#     testonly = True,
-#     srcs = ["litert_tensor_buffer_test.mm"],
-#     deps = [
-#         ":litert_any",
-#         ":litert_common",
-#         ":litert_environment",
-#         ":litert_environment_options",
-#         ":litert_model",
-#         ":litert_tensor_buffer",
-#         ":litert_tensor_buffer_types",
-#         "//third_party/apple_frameworks:XCTest",
-#         "//litert/cc:litert_any",
-#         "//litert/cc:litert_layout",
-#         "//litert/runtime/accelerators/gpu:ml_drift_metal_accelerator",
-#     ],
-# )
-#
-# macos_unit_test(
-#     name = "litert_tensor_buffer_test_macos",
-#     minimum_os_version = LITERT_MIN_MACOS_VERSION,
-#     tags = ["notap"],
-#     deps = [":litert_tensor_buffer_test_library"],
-# )
-#
-# ios_unit_test(
-#     name = "litert_tensor_buffer_test_ios",
-#     minimum_os_version = LITERT_MIN_IOS_VERSION,
-#     runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_default_runner",
-#     deps = [":litert_tensor_buffer_test_library"],
-# )
-# copybara:uncomment_end(google-only)
+objc_library(
+    name = "litert_tensor_buffer_test_library",
+    testonly = True,
+    srcs = ["litert_tensor_buffer_test.mm"],
+    deps = [
+        ":litert_any",
+        ":litert_common",
+        ":litert_environment",
+        ":litert_environment_options",
+        ":litert_model",
+        ":litert_tensor_buffer",
+        ":litert_tensor_buffer_types",
+        "//litert/cc:litert_any",
+        "//litert/cc:litert_layout",
+        "//litert/runtime/accelerators/gpu:ml_drift_metal_accelerator",
+        "//third_party/apple_frameworks:Metal",
+        "//third_party/apple_frameworks:XCTest",
+    ],
+)
+
+ios_unit_test(
+    name = "litert_tensor_buffer_test_ios",
+    minimum_os_version = LITERT_MIN_IOS_VERSION,
+    runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_default_runner",
+    deps = [":litert_tensor_buffer_test_library"],
+)

@@ -22,8 +22,8 @@ from federated_language.proto import array_pb2
 from federated_language.proto import computation_pb2
 from federated_language.proto import data_type_pb2
 
+from fcp.confidentialcompute.python import external_service_handle
 from fcp.confidentialcompute.python import min_sep_data_source
-from fcp.confidentialcompute.python import program_input_provider
 from fcp.protos.confidentialcompute import file_info_pb2
 from tensorflow_federated.cc.core.impl.aggregation.core import tensor_pb2
 
@@ -37,24 +37,38 @@ _COMPUTATION_TYPE = computation_pb2.Type(
 )
 
 
+def _create_external_handle(
+    client_ids=None,
+    resolve_fn=None,
+):
+  """Creates an ExternalServiceHandle with default mock functions."""
+  if client_ids is None:
+    client_ids = _CLIENT_IDS
+  return external_service_handle.ExternalServiceHandle(
+      '',
+      client_ids,
+      _TEST_CLIENT_DATA_DIRECTORY,
+      {},
+      resolve_uri_to_tensor_fn=resolve_fn or mock.Mock(),
+      release_unencrypted_fn=mock.Mock(),
+      save_recovery_info_fn=mock.Mock(),
+      restore_recovery_info_fn=mock.Mock(),
+  )
+
+
 class MinSepDataSourceIteratorTest(parameterized.TestCase):
 
   def test_init_raises_value_error_with_client_ids_empty(self):
     client_ids = []
 
-    input_provider = program_input_provider.ProgramInputProvider(
-        client_ids,
-        _TEST_CLIENT_DATA_DIRECTORY,
-        {},
-        mock.Mock(),
-    )
+    external_handle = _create_external_handle(client_ids=client_ids)
 
     with self.assertRaisesRegex(
         ValueError, 'Expected `client_ids` to not be empty.'
     ):
       min_sep_data_source.MinSepDataSourceIterator(
           _MIN_SEP,
-          input_provider,
+          external_handle,
           _COMPUTATION_TYPE,
           _KEY_NAME,
       )
@@ -62,12 +76,7 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
   def test_init_raises_value_error_with_invalid_min_sep(self):
     min_sep = 0
 
-    input_provider = program_input_provider.ProgramInputProvider(
-        _CLIENT_IDS,
-        _TEST_CLIENT_DATA_DIRECTORY,
-        {},
-        mock.Mock(),
-    )
+    external_handle = _create_external_handle()
 
     with self.assertRaisesRegex(
         ValueError,
@@ -75,7 +84,7 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
     ):
       min_sep_data_source.MinSepDataSourceIterator(
           min_sep,
-          input_provider,
+          external_handle,
           _COMPUTATION_TYPE,
           _KEY_NAME,
       )
@@ -94,23 +103,21 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
       (
           'too_small',
           20,
-          'Requested more than the number of eligible clients.',
+          (
+              'Requested more than the number of eligible clients. '
+              'Requested 20, eligible 10.'
+          ),
       ),
   )
   def test_select_raises_value_error_with_k(self, k, expected_error_message):
     num_clients = 100
     client_ids = [str(i) for i in range(num_clients)]
 
-    input_provider = program_input_provider.ProgramInputProvider(
-        client_ids,
-        _TEST_CLIENT_DATA_DIRECTORY,
-        {},
-        mock.Mock(),
-    )
+    external_handle = _create_external_handle(client_ids=client_ids)
 
     iterator = min_sep_data_source.MinSepDataSourceIterator(
         _MIN_SEP,
-        input_provider,
+        external_handle,
         _COMPUTATION_TYPE,
         _KEY_NAME,
     )
@@ -140,18 +147,15 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
 
     mock_resolve_fn = mock.Mock()
     mock_resolve_fn.side_effect = mock_resolve_uri_to_tensor_fn
-    input_provider = program_input_provider.ProgramInputProvider(
-        client_ids,
-        _TEST_CLIENT_DATA_DIRECTORY,
-        {},
-        mock_resolve_fn,
+    external_handle = _create_external_handle(
+        client_ids=client_ids, resolve_fn=mock_resolve_fn
     )
 
     # Create an iterator that will have 100 eligible clients per round.
     # (1000 clients that are eligible to participate every 10th round)
     iterator = min_sep_data_source.MinSepDataSourceIterator(
         _MIN_SEP,
-        input_provider,
+        external_handle,
         _COMPUTATION_TYPE,
         _KEY_NAME,
         use_data_pointers=use_data_pointers,
@@ -210,7 +214,7 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
     k = 10
     sleep_seconds = 5
 
-    def mock_resolve_uri_to_tensor_fn(uri: str, key: str):
+    def slow_resolve_uri_to_tensor_fn(uri: str, key: str):
       del key
       # Delay the resolution of each URI to simulate some work being done.
       time.sleep(sleep_seconds)
@@ -221,29 +225,26 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
       )
 
     mock_resolve_fn = mock.Mock()
-    mock_resolve_fn.side_effect = mock_resolve_uri_to_tensor_fn
-    input_provider = program_input_provider.ProgramInputProvider(
-        client_ids,
-        _TEST_CLIENT_DATA_DIRECTORY,
-        {},
-        mock_resolve_fn,
+    mock_resolve_fn.side_effect = slow_resolve_uri_to_tensor_fn
+    external_handle = _create_external_handle(
+        client_ids=client_ids, resolve_fn=mock_resolve_fn
     )
 
     iterator = min_sep_data_source.MinSepDataSourceIterator(
         _MIN_SEP,
-        input_provider,
+        external_handle,
         _COMPUTATION_TYPE,
         _KEY_NAME,
         use_data_pointers=False,
     )
 
     # Call select and verify that resolve_uri_to_tensor was called k times and
-    # that the time taken is within 1 second of the expected time if the
-    # parallelization is working correctly.
+    # that the time taken is close to the expected time if the parallelization
+    # is working correctly.
     start_time = time.time()
     data_for_round = iterator.select(k)
     end_time = time.time()
-    self.assertLess(end_time - start_time, sleep_seconds + 1)
+    self.assertLess(end_time - start_time, sleep_seconds + 2)
     self.assertLen(data_for_round, k)
     self.assertEqual(mock_resolve_fn.call_count, k)
 
@@ -251,7 +252,7 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
     client_ids = ['0', '1']
     k = 2
 
-    def mock_resolve_uri_to_tensor_fn(
+    def failing_resolve_uri_to_tensor_fn(
         uri: str, key: str
     ) -> tensor_pb2.TensorProto:
       """A mock function for resolving a URI to a tensor."""
@@ -267,18 +268,13 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
           shape=tensor_pb2.TensorShapeProto(dim_sizes=[1]),
       )
 
-    mock_resolve_fn = mock.Mock()
-    mock_resolve_fn.side_effect = mock_resolve_uri_to_tensor_fn
-    input_provider = program_input_provider.ProgramInputProvider(
-        client_ids,
-        _TEST_CLIENT_DATA_DIRECTORY,
-        {},
-        mock_resolve_fn,
+    external_handle = _create_external_handle(
+        client_ids=client_ids, resolve_fn=failing_resolve_uri_to_tensor_fn
     )
 
     iterator = min_sep_data_source.MinSepDataSourceIterator(
         min_sep=1,
-        input_provider=input_provider,
+        external_handle=external_handle,
         computation_type=_COMPUTATION_TYPE,
         key_name=_KEY_NAME,
         use_data_pointers=False,
@@ -301,44 +297,90 @@ class MinSepDataSourceIteratorTest(parameterized.TestCase):
           'Skipped 1 inputs due to resolve errors in total of 2 inputs.',
       )
 
+  def test_save_and_restore(self):
+    num_clients = 55
+    client_ids = [str(i) for i in range(num_clients)]
+    external_handle = _create_external_handle(client_ids=client_ids)
+
+    iterator = min_sep_data_source.MinSepDataSourceIterator(
+        _MIN_SEP,
+        external_handle,
+        _COMPUTATION_TYPE,
+        _KEY_NAME,
+        use_data_pointers=True,
+    )
+    k = 5
+    # Call `select` 3 times to advance the round index and update the PRNG keys.
+    for _ in range(3):
+      iterator.select(k)
+
+    state = iterator.save()
+    restored_iterator = min_sep_data_source.MinSepDataSourceIterator.restore(
+        state, external_handle
+    )
+
+    # Check that the original and restored iterators produce the same results
+    # for the next round.
+    self.assertEqual(iterator.select(k), restored_iterator.select(k))
+
+    # Check that if the iterators are advanced different numbers of times, they
+    # will produce different results.
+    iterator.select(k)
+    self.assertNotEqual(iterator.select(k), restored_iterator.select(k))
+
+  def test_save_and_restore_mismatched_client_ids(self):
+    client_ids = ['a', 'b', 'c']
+    external_handle = _create_external_handle(client_ids=client_ids)
+    iterator = min_sep_data_source.MinSepDataSourceIterator(
+        _MIN_SEP,
+        external_handle,
+        _COMPUTATION_TYPE,
+        _KEY_NAME,
+    )
+    state = iterator.save()
+
+    mismatched_external_handle = _create_external_handle(
+        client_ids=['a', 'b', 'd']
+    )
+    with self.assertRaisesRegex(
+        ValueError, 'Client IDs in input provider do not match recovered state.'
+    ):
+      min_sep_data_source.MinSepDataSourceIterator.restore(
+          state, mismatched_external_handle
+      )
+
 
 class MinSepDataSourceTest(absltest.TestCase):
 
   def test_init_succeeds(self):
-    input_provider = program_input_provider.ProgramInputProvider(
-        _CLIENT_IDS, _TEST_CLIENT_DATA_DIRECTORY, {}, mock.Mock()
-    )
-    min_sep = min_sep_data_source.MinSepDataSource(
+    external_handle = _create_external_handle()
+    data_source = min_sep_data_source.MinSepDataSource(
         _MIN_SEP,
-        input_provider,
+        external_handle,
         _COMPUTATION_TYPE,
         _KEY_NAME,
     )
     self.assertIsInstance(
-        min_sep.iterator(), min_sep_data_source.MinSepDataSourceIterator
+        data_source.iterator(), min_sep_data_source.MinSepDataSourceIterator
     )
 
   def test_init_raises_value_error_with_client_ids_empty(self):
     client_ids = []
-    input_provider = program_input_provider.ProgramInputProvider(
-        client_ids, _TEST_CLIENT_DATA_DIRECTORY, {}, mock.Mock()
-    )
+    external_handle = _create_external_handle(client_ids=client_ids)
 
     with self.assertRaisesRegex(
-        ValueError, 'Expected `input_provider.client_ids` to not be empty.'
+        ValueError, 'Expected `external_handle.client_ids` to not be empty.'
     ):
       min_sep_data_source.MinSepDataSource(
           _MIN_SEP,
-          input_provider,
+          external_handle,
           _COMPUTATION_TYPE,
           _KEY_NAME,
       )
 
   def test_init_raises_value_error_with_invalid_min_sep(self):
     min_sep = 0
-    input_provider = program_input_provider.ProgramInputProvider(
-        _CLIENT_IDS, _TEST_CLIENT_DATA_DIRECTORY, {}, mock.Mock()
-    )
+    external_handle = _create_external_handle()
 
     with self.assertRaisesRegex(
         ValueError,
@@ -346,7 +388,7 @@ class MinSepDataSourceTest(absltest.TestCase):
     ):
       min_sep_data_source.MinSepDataSource(
           min_sep,
-          input_provider,
+          external_handle,
           _COMPUTATION_TYPE,
           _KEY_NAME,
       )

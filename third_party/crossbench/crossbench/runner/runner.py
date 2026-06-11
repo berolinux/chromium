@@ -18,7 +18,6 @@ from crossbench.benchmarks.benchmark_probe import BenchmarkProbeMixin
 from crossbench.cli import ui
 from crossbench.env.runner_env import EnvConfig, RunnerEnv, ValidationMode
 from crossbench.helper import collection_helper
-from crossbench.helper.state import BaseState, StateMachine
 from crossbench.helper.wait import WaitRange
 from crossbench.parse import NumberParser, ObjectParser
 from crossbench.probes import all as all_probes
@@ -33,6 +32,7 @@ from crossbench.runner.groups.session import BrowserSessionRunGroup
 from crossbench.runner.groups.stories import StoriesRunGroup
 from crossbench.runner.groups.thread import RunMainGroup, RunThreadGroup
 from crossbench.runner.run import Run
+from crossbench.runner.runner_state import RunnerState, RunnerStateMachine
 from crossbench.runner.timing import Timing
 from crossbench.str_enum_with_help import StrEnumWithHelp
 
@@ -50,6 +50,18 @@ if TYPE_CHECKING:
 
 class RunnerException(exception.MultiException):
   pass
+
+
+@enum.unique
+class CacheTemperature(StrEnumWithHelp):
+  COLD = ("cold", "Cold cache: empty cache.")
+  WARM = ("warm", "Warm cache: loaded once.")
+  HOT = ("hot", "Hot cache: loaded twice or more.")
+  DEFAULT = ("default", "Default cache: no special handling.")
+
+  @classmethod
+  def all(cls) -> tuple[CacheTemperature, ...]:
+    return (cls.COLD, cls.WARM, cls.HOT)
 
 
 @enum.unique
@@ -89,31 +101,10 @@ class ThreadMode(StrEnumWithHelp):
     ]
 
 
-@enum.unique
-class RunnerState(BaseState):
-  INITIAL = enum.auto()
-  SETUP = enum.auto()
-  RUNNING = enum.auto()
-  TEARDOWN = enum.auto()
-
-
 _DEFAULT_TIMING: Final[Timing] = Timing()
 
 
 class Runner:
-
-  @classmethod
-  def get_out_dir(cls,
-                  cwd: pth.LocalPath,
-                  suffix: str = "",
-                  test: bool = False) -> pth.LocalPath:
-    if test:
-      return cwd / "results" / "test"
-    if suffix:
-      suffix = "_" + suffix
-    return (cwd / "results" /
-            f"{dt.datetime.now().strftime('%Y-%m-%d_%H%M%S')}{suffix}")
-
   @classmethod
   def add_cli_parser(
       cls, benchmark_cls: Type[Benchmark],
@@ -151,11 +142,12 @@ class Runner:
         help="Do not fail on partial run failures.")
     run_group.add_argument(
         "--cache-temperatures",
-        default=["default"],
-        const=["cold", "warm", "hot"],
+        default=[CacheTemperature.DEFAULT],
+        const=list(CacheTemperature.all()),
         action="store_const",
-        help=("Repeat each run with different cache temperatures without "
-              "closing the browser in between."))
+        help=("If enabled, repeat each run with different cache temperatures "
+              "without closing the browser in between.\n"
+              f"Enabled temperatures:\n{CacheTemperature.help_text(indent=2)}"))
     run_group.add_argument(
         "--thread-mode",
         "--parallel",
@@ -216,8 +208,7 @@ class Runner:
     else:
       label = args.label
       assert label
-      root_dir = pth.LocalPath(__file__).parents[2]
-      out_dir = cls.get_out_dir(root_dir, label)
+      out_dir = pth.get_out_dir(pth.ROOT_DIR, label)
     return {
         "out_dir": out_dir,
         "browsers": args.browser,
@@ -242,7 +233,8 @@ class Runner:
                env_validation_mode: ValidationMode = ValidationMode.THROW,
                repetitions: int = 1,
                warmup_repetitions: int = 0,
-               cache_temperatures: Iterable[str] = ("default",),
+               cache_temperatures: Iterable[CacheTemperature] = (
+                   CacheTemperature.DEFAULT,),
                timing: Timing = _DEFAULT_TIMING,
                cool_down_threshold: Optional[ThermalStatus] = None,
                thread_mode: ThreadMode = ThreadMode.NONE,
@@ -251,10 +243,10 @@ class Runner:
                in_memory_result_db: bool = False,
                step_by_step_mode: bool = False,
                ignore_partial_failures: bool = False) -> None:
-    self._state = StateMachine(RunnerState.INITIAL)
     self.out_dir = out_dir.absolute()
     assert not self.out_dir.exists(), f"out_dir={self.out_dir} exists already"
     self.out_dir.mkdir(parents=True)
+    self._state = RunnerStateMachine(self)
     self._timing = timing
     self._cool_down_threshold: ThermalStatus | None = cool_down_threshold
     self._browsers: tuple[Browser, ...] = tuple(browsers)
@@ -264,7 +256,9 @@ class Runner:
     self._repetitions = NumberParser.positive_int(repetitions, "repetitions")
     self._warmup_repetitions = NumberParser.positive_zero_int(
         warmup_repetitions, "warmup repetitions")
-    self._cache_temperatures: tuple[str, ...] = tuple(cache_temperatures)
+    self._cache_temperatures: tuple[CacheTemperature, ...] = tuple(
+        ObjectParser.enum_list("cache_temperatures", CacheTemperature,
+                               cache_temperatures))
     self._probes: dict[str, Probe] = {}
     self._default_probes: list[Probe] = []
     # Contains both measure and warmup runs:
@@ -399,7 +393,7 @@ class Runner:
     return self._timing
 
   @property
-  def cache_temperatures(self) -> tuple[str, ...]:
+  def cache_temperatures(self) -> tuple[CacheTemperature, ...]:
     return self._cache_temperatures
 
   @property
@@ -463,6 +457,10 @@ class Runner:
     return self._results_db
 
   @property
+  def status(self) -> RunnerStateMachine:
+    return self._state
+
+  @property
   def all_runs(self) -> tuple[Run, ...]:
     return tuple(self._all_runs)
 
@@ -524,6 +522,7 @@ class Runner:
 
   def run(self, is_dry_run: bool = False) -> None:
     self._state.expect(RunnerState.INITIAL)
+    logging.info("🏗️  STATUS FILE: %s", self.status.path)
     with self._platform.wakelock():
       with self._exceptions.annotate("Preparing"):
         self._setup()
@@ -535,6 +534,8 @@ class Runner:
       self.assert_successful_sessions_and_runs()
     if not is_dry_run:
       self._teardown()
+    self._state.transition(
+        RunnerState.TEARDOWN, RunnerState.RUNNING, to=RunnerState.DONE)
     self.assert_successful_sessions_and_runs()
 
   def _setup(self) -> None:
@@ -583,6 +584,7 @@ class Runner:
     logging.info("🏃 SETUP %d RUN(S)", len(self._all_runs))
     self._measured_runs = [run for run in self._all_runs if not run.is_warmup]
     self._setup_runs_dirs()
+    self.status.set_total_runs(len(self._all_runs))
 
   def _setup_probes(self) -> None:
     self._validate_probes()
@@ -780,6 +782,9 @@ class Runner:
   def sessions_dir(self) -> pth.LocalPath:
     return self.out_dir / "sessions"
 
+  def interrupt(self) -> None:
+    self._state.interrupt()
+
   def _setup_runs_dirs(self) -> None:
     if not self.create_symlinks:
       logging.debug("Symlink disabled by command line option")
@@ -837,14 +842,14 @@ class Runner:
       absolute_dir.symlink_to(relative_dir, target_is_directory=True)
 
 
-TEMPERATURE_ICONS = {
-    "cold": "🥶",
-    "warm": "⛅",
-    "hot": "🔥",
+TEMPERATURE_ICONS: Final[dict[CacheTemperature, str]] = {
+    CacheTemperature.COLD: "🥶",
+    CacheTemperature.WARM: "⛅",
+    CacheTemperature.HOT: "🔥",
 }
 
 
-def temperature_icon(temperature: str) -> str:
+def temperature_icon(temperature: CacheTemperature) -> str:
   if icon := TEMPERATURE_ICONS.get(temperature):
     return icon
-  return temperature
+  return temperature.value

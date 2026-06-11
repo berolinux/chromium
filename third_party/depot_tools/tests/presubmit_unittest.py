@@ -43,7 +43,8 @@ import subprocess2 as subprocess
 # Shortcut.
 presubmit_canned_checks = presubmit.presubmit_canned_checks
 
-RUNNING_PY_CHECKS_TEXT = ('Running presubmit upload checks ...\n')
+RUNNING_PY_CHECKS_TEXT = (
+    'Running presubmit upload checks on branch mychange ...\n')
 
 # Access to a protected member XXX of a client class
 # pylint: disable=protected-access
@@ -691,6 +692,76 @@ class PresubmitUnittest(PresubmitTestsBase):
         self.assertEqual(sys.stdout.getvalue().count('!!'), 0)
         self.assertEqual(sys.stdout.getvalue().count('??'), 0)
         self.assertEqual(sys.stdout.getvalue().count(RUNNING_PY_CHECKS_TEXT), 1)
+
+    @mock.patch('scm.GIT.GetBranch', return_value='fallback-branch')
+    def testDoPresubmitChecksUsesProvidedBranchName(self, mock_get_branch):
+        """Verifies that DoPresubmitChecks uses the branch name provided."""
+        haspresubmit_path = os.path.join(self.fake_root_dir, 'haspresubmit',
+                                         'PRESUBMIT.py')
+        root_path = os.path.join(self.fake_root_dir, 'PRESUBMIT.py')
+
+        os.path.isfile.side_effect = lambda f: f in [
+            root_path, haspresubmit_path
+        ]
+        os.listdir.return_value = ['PRESUBMIT.py']
+
+        gclient_utils.FileRead.return_value = self.presubmit_text
+
+        # Makes a change with an explicitly provided branch name (e.g., from
+        # stacked branch).
+        change = self.ExampleChange(extra_lines=['STORY=http://tracker/123'])
+        # ExampleChange defaults to 'mychange', so we override it here.
+        change._name = 'explicit-branch'
+
+        self.assertEqual(
+            0,
+            presubmit.DoPresubmitChecks(change=change,
+                                        committing=False,
+                                        verbose=True,
+                                        default_presubmit=None,
+                                        may_prompt=False,
+                                        gerrit_obj=None,
+                                        json_output=None))
+        self.assertEqual(sys.stdout.getvalue().count('!!'), 0)
+        self.assertEqual(sys.stdout.getvalue().count('??'), 0)
+        count_upload_check_logs = sys.stdout.getvalue().count(
+            'Running presubmit upload checks on branch explicit-branch ...\n')
+        self.assertEqual(count_upload_check_logs, 1)
+        mock_get_branch.assert_not_called()
+
+    @mock.patch('scm.GIT.GetBranch', return_value='fallback-branch')
+    def testDoPresubmitChecksFallsBackToGitBranch(self, mock_get_branch):
+        """Verifies that DoPresubmitChecks falls back to git branch."""
+        haspresubmit_path = os.path.join(self.fake_root_dir, 'haspresubmit',
+                                         'PRESUBMIT.py')
+        root_path = os.path.join(self.fake_root_dir, 'PRESUBMIT.py')
+
+        os.path.isfile.side_effect = lambda f: f in [
+            root_path, haspresubmit_path
+        ]
+        os.listdir.return_value = ['PRESUBMIT.py']
+
+        gclient_utils.FileRead.return_value = self.presubmit_text
+
+        # Makes a change without a branch name.
+        change = self.ExampleChange(extra_lines=['STORY=http://tracker/123'])
+        change._name = presubmit._NO_BRANCH_NAME
+
+        self.assertEqual(
+            0,
+            presubmit.DoPresubmitChecks(change=change,
+                                        committing=False,
+                                        verbose=True,
+                                        default_presubmit=None,
+                                        may_prompt=False,
+                                        gerrit_obj=None,
+                                        json_output=None))
+        self.assertEqual(sys.stdout.getvalue().count('!!'), 0)
+        self.assertEqual(sys.stdout.getvalue().count('??'), 0)
+        count_upload_check_logs = sys.stdout.getvalue().count(
+            'Running presubmit upload checks on branch fallback-branch ...\n')
+        self.assertEqual(count_upload_check_logs, 1)
+        mock_get_branch.assert_called_once_with(change.RepositoryRoot())
 
     def testDoPresubmitChecksJsonOutput(self):
         fake_error = 'Missing LGTM'
@@ -2208,18 +2279,6 @@ class CannedChecksUnittest(PresubmitTestsBase):
                 x, y), 'DO NOTSUBMIT', None, 'DO NOT ' + 'SUBMIT', None,
             presubmit.OutputApi.PresubmitError)
 
-    def testCannedCheckCorpLinksInDescription(self):
-        self.DescriptionTest(
-            presubmit_canned_checks.CheckCorpLinksInDescription,
-            'chromium.googlesource.com', 'chromium.git.corp.google.com',
-            presubmit.OutputApi.PresubmitPromptWarning, False)
-
-    def testCannedCheckCorpLinksInFiles(self):
-        self.ContentTest(presubmit_canned_checks.CheckCorpLinksInFiles,
-                         'chromium.googlesource.com', None,
-                         'chromium.git.corp.google.com', None,
-                         presubmit.OutputApi.PresubmitPromptWarning)
-
     def testCannedCheckLargeScaleChange(self):
         input_api = self.MockInputApi(
             presubmit.Change('foo', 'foo1', self.fake_root_dir, None, 0, 0,
@@ -2921,6 +2980,35 @@ the current line as well!
                            False,
                            presubmit.OutputApi.PresubmitPromptWarning,
                            new_file=True)
+
+    def testCheckLicenseNewFileWarnWrongYearNoGerrit(self):
+        # Check that we warn on uploading new files with wrong year when Gerrit is missing.
+        text = self._GetLicenseText(2006)
+        license_text = None
+
+        change = presubmit.Change(
+            'author',
+            'this is description',
+            '/path/root',
+            None,
+            12345,
+            0,
+            None,
+        )
+        input_api = self.MockInputApi(change, False)
+        affected_file = mock.MagicMock(presubmit.GitAffectedFile)
+        affected_file.Action.return_value = 'A'
+        affected_file.LocalPath.return_value = 'bleh'
+        input_api.AffectedSourceFiles.return_value = [affected_file]
+        input_api.ReadFile.return_value = text
+
+        result = presubmit_canned_checks.CheckLicense(input_api,
+                                                      presubmit.OutputApi,
+                                                      license_text,
+                                                      source_file_filter=42)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].__class__,
+                         presubmit.OutputApi.PresubmitPromptWarning)
 
     def testCheckLicenseNewFileErrorCommit(self):
         # Check that we error on committing new files with wrong year. Test with

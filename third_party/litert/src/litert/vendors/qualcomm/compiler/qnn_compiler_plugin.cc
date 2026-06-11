@@ -32,16 +32,18 @@
 #include "absl/strings/str_format.h"  // from @com_google_absl
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "litert/c/internal/litert_logging.h"
+#include "litert/c/internal/litert_logging_helper.h"
 #include "litert/c/litert_common.h"
 #include "litert/c/litert_model.h"
 #include "litert/c/litert_opaque_options.h"
 #include "litert/c/litert_options.h"
 #include "litert/c/options/litert_qualcomm_options.h"
+#include "litert/cc/internal/litert_context_wrapper.h"
 #include "litert/cc/internal/litert_extended_model.h"
+#include "litert/cc/internal/litert_handle.h"
+#include "litert/cc/internal/litert_options_wrapper.h"
 #include "litert/cc/litert_expected.h"
 #include "litert/cc/litert_macros.h"
-#include "litert/cc/litert_opaque_options.h"
-#include "litert/cc/litert_options.h"
 #include "litert/cc/options/litert_qualcomm_options.h"
 #include "litert/vendors/c/litert_compiler_plugin.h"
 #include "litert/vendors/qualcomm/common.h"
@@ -195,24 +197,28 @@ LiteRtStatus LiteRtCompiledResultNumByteCodeModules(
 // Plugins can hold state.
 class LiteRtCompilerPluginT {
  public:
-  LiteRtCompilerPluginT(LiteRtEnvironmentOptions env_options,
+  LiteRtCompilerPluginT(const LiteRtCompilerContext* ctx,
+                        LiteRtEnvironmentOptions env_options,
                         LiteRtOptions litert_options) {
     if (litert_options) {
-      LiteRtOpaqueOptions opaque_options;
-      if (LiteRtGetOpaqueOptions(litert_options, &opaque_options) ==
-          kLiteRtStatusOk) {
-        void* options_data = nullptr;
-        if (LiteRtFindOpaqueOptionsData(opaque_options,
-                                        LrtQualcommOptionsGetIdentifier(),
-                                        &options_data) == kLiteRtStatusOk &&
-            options_data != nullptr) {
-          LrtQualcommOptions options_handle = nullptr;
-          if (LrtCreateQualcommOptionsFromToml(
-                  reinterpret_cast<const char*>(options_data),
-                  &options_handle) == kLiteRtStatusOk) {
-            qualcomm_options_ =
-                litert::qualcomm::QualcommOptions(options_handle);
-            InitQnnOptions(qnn_options_, qualcomm_options_.Value());
+      opts_ = litert::internal::OptionsWrapper(
+          litert::internal::ContextWrapper(ctx), litert_options,
+          litert::OwnHandle::kNo);
+      if (opts_) {
+        auto opq = opts_->GetOpaqueOptions();
+        if (opq) {
+          auto target_opq_status =
+              opq->FindOpaqueOptions(LrtQualcommOptionsGetIdentifier());
+          if (target_opq_status) {
+            const char* options_data =
+                static_cast<const char*>(target_opq_status.Value());
+            LrtQualcommOptions options_handle = nullptr;
+            if (LrtCreateQualcommOptionsFromToml(
+                    options_data, &options_handle) == kLiteRtStatusOk) {
+              qualcomm_options_ =
+                  litert::qualcomm::QualcommOptions(options_handle);
+              InitQnnOptions(qnn_options_, qualcomm_options_.Value());
+            }
           }
         }
       }
@@ -228,21 +234,27 @@ class LiteRtCompilerPluginT {
   QnnManager* QNN() { return qnn_manager_.get(); }
 
  private:
+  litert::Expected<litert::internal::OptionsWrapper> opts_ =
+      litert::Error(kLiteRtStatusErrorInvalidArgument, "Null options");
   litert::Expected<litert::qualcomm::QualcommOptions> qualcomm_options_ =
       litert::Error(kLiteRtStatusErrorInvalidArgument, "Null Qualcomm options");
   ::qnn::Options qnn_options_{};
   QnnManager::Ptr qnn_manager_ = nullptr;
 };
 
-LiteRtStatus LiteRtCreateCompilerPlugin(LiteRtCompilerPlugin* compiler_plugin,
-                                        LiteRtEnvironmentOptions env,
-                                        LiteRtOptions options) {
+LiteRtStatus LiteRtCreateCompilerPlugin(
+    const LiteRtCompilerContext* compiler_context,
+    LiteRtCompilerPlugin* compiler_plugin, LiteRtEnvironmentOptions env,
+    LiteRtOptions options) {
   if (options == nullptr || env == nullptr) {
     LITERT_LOG(LITERT_WARNING,
                "QNN compiler plugin created with null options, these will be "
                "defaulted.");
   }
-  auto* plugin = new LiteRtCompilerPluginT(env, options);
+  // Propagate the min logger severity from the environment.
+  LiteRtPropagateMinLoggerSeverity(env);
+
+  auto* plugin = new LiteRtCompilerPluginT(compiler_context, env, options);
   *compiler_plugin = plugin;
   return kLiteRtStatusOk;
 }
@@ -463,7 +475,7 @@ LiteRtStatus LiteRtCompilerPluginCompile(
     LITERT_LOG(LITERT_INFO, "Entry point name: %s", entry_point_name.c_str());
 
     LITERT_RETURN_IF_ERROR(litert::qnn::ComposeGraph(
-        *qnn_manager, context_handles[context_handle_idx].get(),
+        *qnn_manager, context_handles[context_handle_idx].Get(),
         context_handles[context_handle_idx].get_profile_handle(),
         partition.Get(), entry_point_name, options));
     LITERT_LOG(LITERT_INFO, "%s", "Graph composed");
@@ -480,7 +492,7 @@ LiteRtStatus LiteRtCompilerPluginCompile(
     for (int i = 0; i < next_context_handle_idx; ++i) {
       LITERT_LOG(LITERT_INFO, "%s", "Generating context binary");
       LITERT_RETURN_IF_ERROR(qnn_manager->GenerateContextBinary(
-          context_handles[i].get(), result->context_bin[i]));
+          context_handles[i].Get(), result->context_bin[i]));
       LITERT_LOG(LITERT_INFO, "Context binary %d generated", i);
     }
   }

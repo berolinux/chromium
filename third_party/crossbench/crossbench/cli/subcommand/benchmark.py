@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Optional, Sequence, Type
 
 from typing_extensions import override
 
-from crossbench import __version__, exception
+from crossbench import exception
 from crossbench import path as pth
 from crossbench import plt
 from crossbench.benchmarks.base import Benchmark
@@ -448,13 +448,16 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
 
     timing_group.add_argument(
         "--time-unit",
-        type=DurationParser.any_duration,
+        "--time-scale",
+        type=DurationParser.time_unit,
         default=dt.timedelta(seconds=1),
         help=("Absolute duration of 1 time unit in the runner. "
               "Increase this for slow builds or machines. "
+              "Supports multipliers like '10x'. "
               f"Format: {DurationParser.help()}"))
     timing_group.add_argument(
         "--timeout-unit",
+        "--timeout-scale",
         type=DurationParser.any_duration,
         default=dt.timedelta(),
         help=("Absolute duration of 1 time unit for timeouts in the runner. "
@@ -475,6 +478,13 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
         default=dt.timedelta(),
         help=("Delay before running the core workload, "
               "after a story's/workload's setup, "
+              "and after starting the browser. Use 'input' to wait for user "
+              "input."))
+    timing_group.add_argument(
+        "--setup-delay",
+        type=DurationParser.duration_or_user_input,
+        default=dt.timedelta(),
+        help=("Delay before running the benchmark's setup workload, "
               "and after starting the browser. Use 'input' to wait for user "
               "input."))
     timing_group.add_argument(
@@ -511,15 +521,21 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
         help=("Launch chrome with lldb attached to all processes."
               " See 'describe probe debugger' for more options."))
 
-  def _log_version_info(self) -> None:
-    git_hash = ""
-    try:
-      root_dir = pth.LocalPath(__file__).parent
-      git_hash = plt.PLATFORM.sh_stdout(
-          "git", "rev-parse", "HEAD", quiet=True, cwd=root_dir).strip()
-    except Exception as e:  # noqa: BLE001
-      logging.debug("Could not get git commit: %s", e)
-    logging.info("🛠 crossbench: v%s %s", __version__, git_hash[:12])
+  def benchmark_name(self) -> str:
+    return self._benchmark_cls.base_name().title()
+
+  def benchmark_version(self) -> str:
+    version = self._benchmark_cls.version()
+    if version_str := ".".join(map(str, version)):
+      if version_str[0].isdigit():
+        return f"v{version_str}"
+      return version_str
+    return ""
+
+  def extra_banner_info(self) -> str:
+    benchmark_name = self.benchmark_name()
+    version_str = self.benchmark_version()
+    return f"{benchmark_name} {version_str}"
 
   @override
   def run(self, args: argparse.Namespace) -> None:
@@ -529,12 +545,14 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
     self._helper(args)
     try:
       self._process_args(args)
-      self._log_version_info()
+      self._print_banner(self.extra_banner_info())
       benchmark = self._get_benchmark(args)
       with plt.PLATFORM.TemporaryDirectory(
           prefix="crossbench") as tmp_dirname, plt.PLATFORM.wakelock():
         self._run(args, benchmark, tmp_dirname)
     except KeyboardInterrupt:
+      if self._runner:
+        self._runner.interrupt()
       sys.exit(2)
     except LateArgumentError as e:
       if args.throw:
@@ -792,7 +810,8 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
   def _get_timing(self, args: argparse.Namespace) -> Timing:
     timeout_unit: dt.timedelta = args.timeout_unit or args.time_unit
     return Timing(args.cool_down_time, args.time_unit, timeout_unit,
-                  args.run_timeout, args.start_delay, args.stop_delay)
+                  args.run_timeout, args.setup_delay, args.start_delay,
+                  args.stop_delay)
 
   def _get_runner(self, args: argparse.Namespace, benchmark: Benchmark,
                   probes: Iterable[Probe], env_config: EnvConfig,

@@ -457,6 +457,7 @@
 <translation id="2475783092753560388">Fut "<ph name="SEARCH_RESULT_TEXT" />"</translation>
 <translation id="2475982808118771221">Ndodhi një gabim</translation>
 <translation id="2478076885740497414">Instalo aplikacionin</translation>
+<translation id="2479148705183875116">Shko te "Cilësimet"</translation>
 <translation id="2482878487686419369">Njoftimet</translation>
 <translation id="2484513351006226581">Shtyp <ph name="KEYBOARD_SHORTCUT" /> për të ndryshuar planin e tastierës.</translation>
 <translation id="2485422356828889247">Çinstalo</translation>
@@ -1047,6 +1048,7 @@ Disa veçori janë kufizuar për të rritur kohëzgjatjen e baterisë.</translat
 <translation id="4239069858505860023">GPRS</translation>
 <translation id="4240486403425279990">Modaliteti "Përmbledhja"</translation>
 <translation id="4242533952199664413">Hap cilësimet</translation>
+<translation id="4244765461494758482">Këto cilësime po sinkronizohen në pajisjet e tua të tjera me ChromeOS. Mund t'i ndryshosh ato këtu ose mund të menaxhosh listën e plotë te "Cilësimet".</translation>
 <translation id="4247123849143712100">Përditëso dhe fike</translation>
 <translation id="4249248555939881673">Në pritje të lidhjes së rrjetit...</translation>
 <translation id="4250229828105606438">Pamje e ekranit</translation>
@@ -2211,7 +2213,7 @@ Për ta fikur pajisjen, shtyp dhe mbaj shtypur përsëri butonin e energjisë n�
 <translation id="7726391492136714301">Shiko njoftimet dhe aplikacionet e telefonit tënd</translation>
 <translation id="7727952505535211425">Hape në një skedë të re sajtin e uebit në shiritin e adresës</translation>
 <translation id="7728657226117099693">Çaktivizo kyçjen e kapitaleve</translation>
-<translation id="7732702411411810416">Sigurohu që të jesh lidhur me internetin dhe provo përsëri</translation>
+<translation id="7732702411411810416">Sigurohu që të jesh i lidhur me internetin dhe provo përsëri</translation>
 <translation id="7742327441377685481">Asnjë njoftim</translation>
 <translation id="7748275671948949022">Thekso butonin e "Nisësit" në raft</translation>
 <translation id="7749443890790263709">Është arritur numri maksimal i tavolinave të punës.</translation>
@@ -2327,6 +2329,7 @@ Për ta fikur pajisjen, shtyp dhe mbaj shtypur përsëri butonin e energjisë n�
 <translation id="8051716679295756675">Shablloni me emrin "<ph name="DESK_TEMPLATE_NAME" />" ekziston tashmë</translation>
 <translation id="8052898407431791827">U kopjua në kujtesën e fragmenteve</translation>
 <translation id="8054466585765276473">Po llogarit kohën e baterisë.</translation>
+<translation id="8063363226185507157">Cilësimet e qasshmërisë u sinkronizuan</translation>
 <translation id="8076492880354921740">Skedat</translation>
 <translation id="8079538659226626406">Ndarja e ekranit</translation>
 <translation id="8083540854303889870">Ruajtur për më vonë</translation>
@@ -2626,7 +2629,7 @@ Për ta fikur pajisjen, shtyp dhe mbaj shtypur përsëri butonin e energjisë n�
 <translation id="9047624247355796468">Hap cilësimet për <ph name="NETWORK_NAME" /></translation>
 <translation id="9050012935252397793">Bluetooth-i nuk ofrohet</translation>
 <translation id="9050999376345823055">Shtyp "." për ta lëshuar</translation>
-<translation id="9061694916020926968">Duhet të jesh identifikuar në një "Llogari të Google" për të përdorur Steam për Chromebook (Beta). Identifikohu dhe provo përsëri.</translation>
+<translation id="9061694916020926968">Duhet të jesh i identifikuar në një "Llogari të Google" për të përdorur Steam për Chromebook (Beta). Identifikohu dhe provo përsëri.</translation>
 <translation id="906458777597946297">Zmadho dritaren</translation>
 <translation id="9065203028668620118">Redakto</translation>
 <translation id="9068849894565669697">Zgjidh ngjyrën</translation>

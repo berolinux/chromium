@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/CommandBufferStateTracker.h"
 
 #include <bit>
@@ -60,7 +65,7 @@ namespace {
 std::optional<uint32_t> FindFirstUndersizedBuffer(
     const ityp::span<uint32_t, uint64_t> unverifiedBufferSizes,
     const std::vector<uint64_t>& pipelineMinBufferSizes) {
-    DAWN_ASSERT(unverifiedBufferSizes.size() == pipelineMinBufferSizes.size());
+    DAWN_CHECK(unverifiedBufferSizes.size() == pipelineMinBufferSizes.size());
 
     for (uint32_t i = 0; i < unverifiedBufferSizes.size(); ++i) {
         if (unverifiedBufferSizes[i] < pipelineMinBufferSizes[i]) {
@@ -230,7 +235,7 @@ Return FindStorageBufferBindingAliasing(const PipelineLayoutBase* pipelineLayout
     for (size_t i = 0; i < storageTextureViewsToCheck.size(); i++) {
         const TextureViewBase* textureView0 = storageTextureViewsToCheck[i];
 
-        DAWN_ASSERT(textureView0->GetAspects() == Aspect::Color);
+        DAWN_CHECK(textureView0->GetAspects() == Aspect::Color);
 
         uint32_t baseMipLevel0 = textureView0->GetBaseMipLevel();
         uint32_t mipLevelCount0 = textureView0->GetLevelCount();
@@ -244,7 +249,7 @@ Return FindStorageBufferBindingAliasing(const PipelineLayoutBase* pipelineLayout
                 continue;
             }
 
-            DAWN_ASSERT(textureView1->GetAspects() == Aspect::Color);
+            DAWN_CHECK(textureView1->GetAspects() == Aspect::Color);
 
             uint32_t baseMipLevel1 = textureView1->GetBaseMipLevel();
             uint32_t mipLevelCount1 = textureView1->GetLevelCount();
@@ -277,7 +282,7 @@ Return FindStorageBufferBindingAliasing(const PipelineLayoutBase* pipelineLayout
 }
 
 bool TextureViewsMatch(const TextureViewBase* a, const TextureViewBase* b) {
-    DAWN_ASSERT(a->GetTexture() == b->GetTexture());
+    DAWN_CHECK(a->GetTexture() == b->GetTexture());
     // If the texture format is multiplanar, the view formats are permitted to differ (e.g., R8
     // and RG8), referring to different planes of the same YUV texture. This cannot happen in
     // OpenGL that actually needs the validation of texture views matching so it's safe for
@@ -295,7 +300,7 @@ bool TextureViewsMatch(const TextureViewBase* a, const TextureViewBase* b) {
 using VectorOfTextureViews = absl::InlinedVector<const TextureViewBase*, 8>;
 
 bool TextureViewsAllMatch(const VectorOfTextureViews& views) {
-    DAWN_ASSERT(!views.empty());
+    DAWN_CHECK(!views.empty());
 
     const TextureViewBase* first = views[0];
     for (size_t i = 1; i < views.size(); ++i) {
@@ -425,7 +430,7 @@ MaybeError CommandBufferStateTracker::ValidateBufferInRangeForVertexBuffer(uint3
                             "is smaller than the required size for all attributes (%u)",
                             bufferSize, usedSlotVertex, vertexBuffer.usedBytesInStride);
         } else {
-            DAWN_ASSERT(strideCount != 0u);
+            DAWN_CHECK(strideCount != 0u);
             uint64_t requiredSize = (strideCount - 1u) * arrayStride + vertexBuffer.lastStride;
             // firstVertex and vertexCount are in uint32_t,
             // arrayStride must not be larger than kMaxVertexBufferArrayStride, which is
@@ -471,7 +476,7 @@ MaybeError CommandBufferStateTracker::ValidateBufferInRangeForInstanceBuffer(
                             "is smaller than the required size for all attributes (%u)",
                             bufferSize, usedSlotInstance, vertexBuffer.usedBytesInStride);
         } else {
-            DAWN_ASSERT(strideCount != 0u);
+            DAWN_CHECK(strideCount != 0u);
             uint64_t requiredSize = (strideCount - 1u) * arrayStride + vertexBuffer.lastStride;
             // firstInstance and instanceCount are in uint32_t,
             // arrayStride must not be larger than kMaxVertexBufferArrayStride, which is
@@ -529,8 +534,8 @@ MaybeError CommandBufferStateTracker::ValidateOperation(ValidationAspects requir
 }
 
 void CommandBufferStateTracker::RecomputeLazyAspects(ValidationAspects aspects) {
-    DAWN_ASSERT(mAspects[VALIDATION_ASPECT_PIPELINE]);
-    DAWN_ASSERT((aspects & ~kLazyAspects).none());
+    DAWN_CHECK(mAspects[VALIDATION_ASPECT_PIPELINE]);
+    DAWN_CHECK((aspects & ~kLazyAspects).none());
 
     if (aspects[VALIDATION_ASPECT_BIND_GROUPS]) {
         bool matches = true;
@@ -639,7 +644,7 @@ MaybeError CommandBufferStateTracker::CheckMissingAspects(ValidationAspects aspe
         // Try to be helpful by finding one missing vertex buffer to surface in the error message.
         const auto missingVertexBuffers =
             GetRenderPipeline()->GetVertexBuffersUsed() & ~mVertexBuffersUsed;
-        DAWN_ASSERT(missingVertexBuffers.any());
+        DAWN_CHECK(missingVertexBuffers.any());
 
         VertexBufferSlot firstMissing = ityp::Sub(GetHighestBitIndexPlusOne(missingVertexBuffers),
                                                   VertexBufferSlot(uint8_t(1)));
@@ -661,7 +666,7 @@ MaybeError CommandBufferStateTracker::CheckMissingAspects(ValidationAspects aspe
         // TODO(crbug.com/dawn/2476): Validate TextureViewDescriptor YCbCrInfo matches with that in
         // SamplerDescriptor.
         for (BindGroupIndex i : mLastPipelineLayout->GetBindGroupLayoutsMask()) {
-            DAWN_ASSERT(HasPipeline());
+            DAWN_CHECK(HasPipeline());
 
             DAWN_INVALID_IF(mBindgroups[i] == nullptr, "No bind group set at group index %u.", i);
 
@@ -708,8 +713,8 @@ MaybeError CommandBufferStateTracker::CheckMissingAspects(ValidationAspects aspe
                             bindingIndex = candidateBindingIndex;
                         }
                     });
-                DAWN_ASSERT(static_cast<uint32_t>(bindingIndex) !=
-                            std::numeric_limits<uint32_t>::max());
+                DAWN_CHECK(static_cast<uint32_t>(bindingIndex) !=
+                           std::numeric_limits<uint32_t>::max());
 
                 const auto& bindingInfo = mBindgroups[i]->GetLayout()->GetBindingInfo(bindingIndex);
                 const BufferBase* buffer = mBindgroups[i]->GetBindingAsBuffer(bindingIndex);
@@ -747,7 +752,7 @@ MaybeError CommandBufferStateTracker::CheckMissingAspects(ValidationAspects aspe
                 a.e0.offset, a.e0.size, a.e1.offset, a.e1.size,
                 mBindgroups[a.e0.bindGroupIndex]->GetBindingAsBuffer(a.e0.bindingIndex));
         } else {
-            DAWN_ASSERT(std::holds_alternative<TextureAliasing>(result));
+            DAWN_CHECK(std::holds_alternative<TextureAliasing>(result));
             const auto& a = std::get<TextureAliasing>(result);
             return DAWN_VALIDATION_ERROR(
                 "Writable storage texture binding aliasing found between %s set at bind group "
@@ -809,6 +814,7 @@ void CommandBufferStateTracker::SetIndexBuffer(BufferBase* buffer,
     mIndexFormat = format;
     mIndexBufferSize = size;
     mIndexBufferOffset = offset;
+    mAspects.reset(VALIDATION_ASPECT_INDEX_BUFFER);
 }
 
 void CommandBufferStateTracker::UnsetVertexBuffer(VertexBufferSlot slot) {

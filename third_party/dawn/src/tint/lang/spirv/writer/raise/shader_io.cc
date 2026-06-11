@@ -121,9 +121,11 @@ struct StateImpl : core::ir::transform::ShaderIOBackendState {
             }
         }
 
+        // For our 'position' -> 'FragCoord' polyfill we must use 'perspective' because
+        // 'interpolateAtOffset' may not be supported for 'linear'.
         auto io_attrib = core::IOAttributes{
             .location = free_location,
-            .interpolation = core::Interpolation{.type = core::InterpolationType::kLinear,
+            .interpolation = core::Interpolation{.type = core::InterpolationType::kPerspective,
                                                  .sampling = core::InterpolationSampling::kCenter}};
 
         if (addrspace == core::AddressSpace::kOut) {
@@ -248,7 +250,7 @@ struct StateImpl : core::ir::transform::ShaderIOBackendState {
     }
 
     /// @copydoc ShaderIO::BackendState::FinalizeInputs
-    Vector<core::ir::FunctionParam*, 4> FinalizeInputs() override {
+    Result<Vector<core::ir::FunctionParam*, 4>> FinalizeInputs() override {
         if (config.multisampled_framebuffer_fetch) {
             sample_index_idx =
                 RequireBuiltinInput(core::BuiltinValue::kSampleIndex, ty.u32(), "sample_idx");
@@ -275,11 +277,11 @@ struct StateImpl : core::ir::transform::ShaderIOBackendState {
         }
 
         MakeVars(input_vars, inputs, core::AddressSpace::kIn, core::Access::kRead, "_Input");
-        return tint::Empty;
+        return Vector<core::ir::FunctionParam*, 4>{};
     }
 
     /// @copydoc ShaderIO::BackendState::FinalizeOutputs
-    const core::type::Type* FinalizeOutputs() override {
+    Result<const core::type::Type*> FinalizeOutputs() override {
         MakeVars(output_vars, outputs, core::AddressSpace::kOut, core::Access::kWrite, "_Output");
         return ty.void_();
     }
@@ -361,10 +363,25 @@ struct StateImpl : core::ir::transform::ShaderIOBackendState {
             auto* plus_p5 = builder.Add(floor_xy, builder.Splat(ty.vec2f(), p5_const));
 
             auto center_idx = input_indices[center_pos_frag_idx.value()];
-            auto* xyzw_from_user_center = builder.Load(input_vars[center_idx]);
+            // Use interpolateAtOffset to get the pixel center. The Vulkan spec does not guarantee
+            // that 'center' interpolation sampling will actually be the pixel center when sample
+            // shading is enabled. In fact, it suggests that it will be at sample location. However
+            // it appears that this is not consistent across all devices.
+            // See: https://docs.vulkan.org/refpages/latest/refpages/source/FragCoord.html
+            auto* xyzw_from_user_center = builder.Call<spirv::ir::BuiltinCall>(
+                ty.vec4f(), spirv::BuiltinFn::kInterpolateAtOffset, input_vars[center_idx],
+                builder.Splat(ty.vec2f(), 0_f));
 
-            auto* user_center_z = builder.Swizzle(ty.f32(), xyzw_from_user_center, {2});
-            auto* user_center_w = builder.Swizzle(ty.f32(), xyzw_from_user_center, {3});
+            auto* interpolated_z = builder.Swizzle(ty.f32(), xyzw_from_user_center, {2});
+            auto* interpolated_w = builder.Swizzle(ty.f32(), xyzw_from_user_center, {3});
+
+            // This is the perspective divide (distinct from perspective correct interpolation).
+            // Technically we would be doing it on 'x' and 'y' components as well but we are using
+            // the values from 'FragCoord' to avoid having to know viewport size.
+            auto* user_center_z = builder.Divide(interpolated_z, interpolated_w);
+
+            // The expected value for component 'w' of 'FragCoord' is actually 1/w.
+            auto* user_center_w = builder.Divide(1_f, interpolated_w);
 
             auto* viewport_user_center_z =
                 ViewportMappedFragDepth(builder, user_center_z->Result());
@@ -403,15 +420,7 @@ struct StateImpl : core::ir::transform::ShaderIOBackendState {
         if (center_pos_vert_idx.has_value() && center_pos_vert_idx == idx) {
             // Special center position polyfilled from within vertex shader.
             TINT_IR_ASSERT(ir, vert_out_position);
-            auto one_div_w =
-                builder.Divide(1_f, builder.Swizzle(ty.f32(), vert_out_position, {3u}));
-            auto z_div_w =
-                builder.Multiply(one_div_w, builder.Swizzle(ty.f32(), vert_out_position, {2u}));
-            value =
-                builder
-                    .Construct(ty.vec4f(), builder.Swizzle(ty.vec2f(), vert_out_position, {0, 1}),
-                               z_div_w, one_div_w)
-                    ->Result();
+            value = vert_out_position;
         }
 
         // Clamp frag_depth values if necessary.
@@ -474,9 +483,10 @@ struct StateImpl : core::ir::transform::ShaderIOBackendState {
 Result<SuccessType> ShaderIO(core::ir::Module& ir, const ShaderIOConfig& config) {
     AssertValid(ir, kShaderIOCapabilities, "before spirv.ShaderIO");
 
-    core::ir::transform::RunShaderIOBase(ir, [&](core::ir::Module& mod, core::ir::Function* func) {
-        return std::make_unique<StateImpl>(mod, func, config);
-    });
+    TINT_CHECK_RESULT(core::ir::transform::RunShaderIOBase(
+        ir, [&](core::ir::Module& mod, core::ir::Function* func) {
+            return std::make_unique<StateImpl>(mod, func, config);
+        }));
 
     return Success;
 }

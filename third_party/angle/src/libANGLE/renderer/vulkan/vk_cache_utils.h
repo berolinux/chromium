@@ -197,8 +197,6 @@ class alignas(4) RenderPassDesc final
 
     // Set format for an enabled GL color attachment.
     void packColorAttachment(size_t colorIndexGL, angle::FormatID formatID);
-    // Mark a GL color attachment index as disabled.
-    void packColorAttachmentGap(size_t colorIndexGL);
     // The caller must pack the depth/stencil attachment last, which is packed right after the color
     // attachments (including gaps), i.e. with an index starting from |colorAttachmentRange()|.
     void packDepthStencilAttachment(angle::FormatID angleFormatID);
@@ -1751,6 +1749,8 @@ ANGLE_INLINE PipelineHelper &PipelineHelper::operator=(PipelineHelper &&other)
     return *this;
 }
 
+ANGLE_ENABLE_STRUCT_PADDING_WARNINGS
+
 struct ImageSubresourceRange
 {
     // GL max is 1000 (fits in 10 bits).
@@ -1791,7 +1791,10 @@ struct ImageOrBufferViewSubresourceSerial
 {
     ImageOrBufferViewSerial viewSerial;
     ImageSubresourceRange subresource;
+    uint32_t padding;
 };
+
+static_assert(sizeof(ImageOrBufferViewSubresourceSerial) == 16, "Size check failed");
 
 inline bool operator==(const ImageOrBufferViewSubresourceSerial &a,
                        const ImageOrBufferViewSubresourceSerial &b)
@@ -1800,7 +1803,7 @@ inline bool operator==(const ImageOrBufferViewSubresourceSerial &a,
 }
 
 constexpr ImageOrBufferViewSubresourceSerial kInvalidImageOrBufferViewSubresourceSerial = {
-    kInvalidImageOrBufferViewSerial, kInvalidImageSubresourceRange};
+    kInvalidImageOrBufferViewSerial, kInvalidImageSubresourceRange, 0};
 
 // Always starts with array element zero, with descriptorCount descriptors.
 struct WriteDescriptorDesc
@@ -1815,13 +1818,15 @@ static_assert(sizeof(WriteDescriptorDesc) == 4, "Size mismatch");
 
 struct DescriptorInfoDesc
 {
-    uint32_t samplerOrBufferSerialOrStorageFormat;
-    uint32_t imageViewSerialOrOffset;
+    uint64_t samplerOrBufferSerialOrStorageFormat;
+    uint64_t imageViewSerialOrOffset;
     uint32_t imageLayoutOrRange;
     uint32_t imageSubresourceRange;
 };
 
-static_assert(sizeof(DescriptorInfoDesc) == 16, "Size mismatch");
+static_assert(sizeof(DescriptorInfoDesc) == 24, "Size mismatch");
+
+ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 
 // Generic description of a descriptor set. Used as a key when indexing descriptor set caches. The
 // key storage is an angle:FixedVector. Beyond a certain fixed size we'll end up using heap memory
@@ -1860,10 +1865,6 @@ class WriteDescriptorDescs
     void updateImages(const gl::ProgramExecutable &executable,
                       const ShaderInterfaceVariableInfoMap &variableInfoMap);
 
-    void updateInputAttachments(const gl::ProgramExecutable &executable,
-                                const ShaderInterfaceVariableInfoMap &variableInfoMap,
-                                const FramebufferVk *framebufferVk);
-
     void updateExecutableActiveTextures(const ShaderInterfaceVariableInfoMap &variableInfoMap,
                                         const gl::ProgramExecutable &executable);
 
@@ -1876,6 +1877,10 @@ class WriteDescriptorDescs
 
     void updateDynamicDescriptorsCount();
 
+    void initInputAttachments(const gl::ProgramExecutable &executable,
+                              const ShaderInterfaceVariableInfoMap &variableInfoMap,
+                              uint32_t maxColorCount);
+
     size_t size() const { return mDescs.size(); }
     bool empty() const { return mDescs.size() == 0; }
 
@@ -1883,6 +1888,8 @@ class WriteDescriptorDescs
     {
         return mDescs[bindingIndex];
     }
+
+    WriteDescriptorDesc &operator[](uint32_t bindingIndex) { return mDescs[bindingIndex]; }
 
     size_t getTotalDescriptorCount() const { return mCurrentInfoIndex; }
     size_t getDynamicDescriptorSetCount() const { return mDynamicDescriptorSetCount; }
@@ -2123,11 +2130,13 @@ class DescriptorSetDescBuilder final
                                const gl::ActiveTextureArray<TextureVk *> &activeImages,
                                const std::vector<gl::ImageUnit> &imageUnits,
                                const WriteDescriptorDescs &writeDescriptorDescs);
+
     angle::Result updateInputAttachments(ContextVk *contextVk,
                                          const gl::ProgramExecutable &executable,
                                          const ShaderInterfaceVariableInfoMap &variableInfoMap,
                                          const FramebufferVk *framebufferVk,
-                                         const WriteDescriptorDescs &writeDescriptorDescs);
+                                         WriteDescriptorDescs &writeDescriptorDescs,
+                                         gl::AttachmentsMask *currentMaskOut);
 
     // Specialized update for textures.
     void updatePreCacheActiveTextures(Context *context,
@@ -2137,9 +2146,14 @@ class DescriptorSetDescBuilder final
                                       const WriteDescriptorDescs &writeDescriptorDescs);
 
     const uint32_t *getDynamicOffsets() const { return mDynamicOffsets.data(); }
-    size_t getDynamicOffsetsSize() const { return mDynamicOffsets.size(); }
 
     const DescriptorDescHandles *getHandles() const { return mHandles.data(); }
+
+    void resetDescriptor(uint32_t infoIndex)
+    {
+        mDesc.getInfoDesc(infoIndex) = {};
+        mHandles[infoIndex]          = {};
+    }
 
   private:
     void updateInputAttachment(Context *context,
@@ -2268,11 +2282,12 @@ class FramebufferDesc
     // Used by SharedFramebufferCacheKey to indicate if this cache key is valid or not.
     uint16_t mIsValid : 1;
 
+    uint32_t mPadding;
+
     FramebufferAttachmentArray<ImageOrBufferViewSubresourceSerial> mSerials;
 };
 
-constexpr size_t kFramebufferDescSize = sizeof(FramebufferDesc);
-static_assert(kFramebufferDescSize == 156, "Size check failed");
+static_assert(sizeof(FramebufferDesc) == 312, "Size check failed");
 
 // Disable warnings about struct padding.
 ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
@@ -2452,7 +2467,7 @@ struct hash<rx::vk::SamplerDesc>
     {                                                            \
         size_t operator()(const rx::vk::Type##Serial &key) const \
         {                                                        \
-            return key.getValue();                               \
+            return std::hash<uint64_t>()(key.getValue());        \
         }                                                        \
     };
 

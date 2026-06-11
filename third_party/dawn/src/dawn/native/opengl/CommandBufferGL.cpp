@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/opengl/CommandBufferGL.h"
 
 #include <algorithm>
@@ -348,6 +353,9 @@ class BindGroupTracker : public BindGroupTrackerBase<false> {
 
         for (BindingIndex bindingIndex : Range(group->GetLayout()->GetBindingCount())) {
             const BindingInfo& bindingInfo = group->GetLayout()->GetBindingInfo(bindingIndex);
+            if (bindingInfo.visibility == wgpu::ShaderStage::None) {
+                continue;
+            }
             DAWN_TRY(MatchVariant(
                 bindingInfo.bindingLayout,
                 [&](const BufferBindingInfo& layout) -> MaybeError {
@@ -783,8 +791,8 @@ MaybeError CommandBuffer::Execute(const OpenGLFunctions& gl) {
         return {};
     };
 
-    size_t nextComputePassNumber = 0;
-    size_t nextRenderPassNumber = 0;
+    PassIndex nextComputePassNumber{0};
+    PassIndex nextRenderPassNumber{0};
 
     Command type;
     while (mCommands.NextCommandId(&type)) {
@@ -1097,18 +1105,18 @@ MaybeError CommandBuffer::Execute(const OpenGLFunctions& gl) {
                 QuerySet* querySet = ToBackend(cmd->querySet.Get());
                 Buffer* destination = ToBackend(cmd->destination.Get());
 
-                size_t size = cmd->queryCount * sizeof(uint64_t);
+                size_t size = ToQueryStorageSize(cmd->queryCount);
                 DAWN_TRY(
                     destination->EnsureDataInitializedAsDestination(cmd->destinationOffset, size));
 
-                std::vector<uint64_t> values(cmd->queryCount);
-                auto availability = querySet->GetQueryAvailability();
+                ityp::vector<QueryIndex, uint64_t> values(cmd->queryCount);
 
-                for (uint32_t i = 0; i < cmd->queryCount; ++i) {
-                    if (!availability[cmd->firstQuery + i]) {
+                for (QueryIndex i : Range(cmd->queryCount)) {
+                    if (!querySet->IsQueryAvailable(cmd->firstQuery + i)) {
                         values[i] = 0;
                         continue;
                     }
+
                     uint32_t query = querySet->Get(cmd->firstQuery + i);
                     GLuint value;
                     DAWN_GL_TRY(gl, GetQueryObjectuiv(query, GL_QUERY_RESULT, &value));
@@ -1139,12 +1147,13 @@ MaybeError CommandBuffer::Execute(const OpenGLFunctions& gl) {
                 WriteBufferCmd* write = mCommands.NextCommand<WriteBufferCmd>();
                 uint64_t offset = write->offset;
                 uint64_t size = write->size;
+                uint8_t* data = mCommands.NextData<uint8_t>(size);
+
                 if (size == 0) {
                     continue;
                 }
 
                 Buffer* dstBuffer = ToBackend(write->buffer.Get());
-                uint8_t* data = mCommands.NextData<uint8_t>(size);
                 DAWN_TRY(dstBuffer->EnsureDataInitializedAsDestination(offset, size));
 
                 DAWN_GL_TRY(gl, BindBuffer(GL_ARRAY_BUFFER, dstBuffer->GetHandle()));
@@ -1627,8 +1636,9 @@ MaybeError CommandBuffer::ExecuteRenderPass(BeginRenderPassCmd* renderPass,
             }
 
             case Command::EndOcclusionQuery: {
-                mCommands.NextCommand<EndOcclusionQueryCmd>();
+                EndOcclusionQueryCmd* cmd = mCommands.NextCommand<EndOcclusionQueryCmd>();
                 DAWN_GL_TRY(gl, EndQuery(GL_ANY_SAMPLES_PASSED));
+                UpdateQueryAvailability(cmd);
                 break;
             }
 

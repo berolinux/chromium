@@ -148,9 +148,9 @@ class TestBrowserVariantsConfig(BaseConfigTestCase):
         self.assertTrue(variant.platform.is_remote)
         self.assertTrue(variant.platform.is_linux)
 
-      self.assertIsNone(browsers[0].driver_path)
+      self.assertIsNone(browsers[0].driver_path_raw)
       self.assertEqual(str(browsers[1].driver_path), "/path/to/chromedriver")
-      self.assertIsNone(browsers[2].driver_path)
+      self.assertIsNone(browsers[2].driver_path_raw)
       self.assertEqual(str(browsers[3].driver_path), "/path/to/chromedriver")
 
       self.assertEqual(browsers[0].platform.name, "linux_ssh")
@@ -1402,8 +1402,8 @@ class TestBrowserVariantsConfig(BaseConfigTestCase):
         "browser_bin") / "Webkit_Nightly_299105_nightly"
     app_path = downloaded_path / "Release" / "MiniBrowser.app"
 
-    def mock_load_side_effect(name, platform):
-      del name, platform
+    def mock_load_side_effect(name, platform, reinstall):
+      del name, platform, reinstall
       self.fs.create_file(app_path, st_size=100)
       return app_path
 
@@ -1411,8 +1411,8 @@ class TestBrowserVariantsConfig(BaseConfigTestCase):
         "crossbench.browsers.webkit.downloader.WebKitDownloader.load",
         side_effect=mock_load_side_effect) as mock_load:
       config = BrowserVariantsConfig.parse_args(args)
-      mock_load.assert_called_once_with("webkit-nightly-299105@main",
-                                        self.platform)
+      mock_load.assert_called_once_with(
+          "webkit-nightly-299105@main", self.platform, reinstall=False)
     self.assertEqual(len(config.variants), 1)
     variant = config.variants[0]
     self.assertEqual(variant.browser_cls, WebKitWebDriver)

@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/BindGroupLayoutInternal.h"
 
 #include <algorithm>
@@ -73,7 +78,7 @@ MaybeError ValidateStorageTextureFormat(DeviceBase* device,
                                         wgpu::StorageTextureAccess access) {
     const Format* format = nullptr;
     DAWN_TRY_ASSIGN(format, device->GetInternalFormat(storageTextureFormat));
-    DAWN_ASSERT(format != nullptr);
+    DAWN_CHECK(format != nullptr);
 
     DAWN_INVALID_IF(!TextureFormatSupportStorageAccess(*format, access),
                     "Texture format %s does not support storage texture access %s.",
@@ -555,7 +560,7 @@ ExpandedBindingInfo ConvertAndExpandBGLEntries(
         // The external texture is still added to the entries to be used in validation and to know
         // where the additional bindings are located.
         if (entry.Has<ExternalTextureBindingLayout>()) {
-            DAWN_ASSERT(entry->bindingArraySize <= 1);
+            DAWN_CHECK(entry->bindingArraySize <= 1);
 
             BindingInfo plane0Entry = CreateSampledTextureBindingForExternalTexture(
                 nextOpenBindingNumberForNewEntry--, entry->visibility);
@@ -620,7 +625,7 @@ ExpandedBindingInfo ConvertAndExpandBGLEntries(
     absl::flat_hash_map<BindingNumber, BindingIndex> fullBindingMap;
     for (const auto [i, binding] : Enumerate(entries)) {
         const auto& [_, inserted] = fullBindingMap.emplace(binding.binding, i);
-        DAWN_ASSERT(inserted);
+        DAWN_CHECK(inserted);
     }
 
     // Store the location of expanded entries in ExternalTexture layouts.
@@ -656,7 +661,7 @@ ExpandedBindingInfo ConvertAndExpandBGLEntries(
 
         APIBindingIndex index = APIBindingIndex(uint32_t(i));
         const auto& [_, inserted] = result.apiBindingMap.emplace(binding.binding, index);
-        DAWN_ASSERT(inserted);
+        DAWN_CHECK(inserted);
     }
 
     result.entries = std::move(entries);
@@ -694,7 +699,7 @@ BindGroupLayoutInternalBase::BindGroupLayoutInternalBase(
     mBindingInfo = std::move(unpackedBindings.entries);
     mBindingMap = std::move(unpackedBindings.apiBindingMap);
 
-    DAWN_ASSERT(CheckBufferBindingsFirst({mBindingInfo.data(), GetBindingCount()}));
+    DAWN_CHECK(CheckBufferBindingsFirst({mBindingInfo.data(), mBindingInfo.size()}));
 
     // Compute various counts of expanded bindings and other metadata.
     std::array<BindingIndex, BindingTypeOrder_Count + 1> counts{};
@@ -785,47 +790,47 @@ ObjectType BindGroupLayoutInternalBase::GetType() const {
 }
 
 const BindingInfo& BindGroupLayoutInternalBase::GetBindingInfo(BindingIndex bindingIndex) const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     // Assert that this is an internal binding.
-    DAWN_ASSERT(bindingIndex < GetBindingCount());
+    DAWN_CHECK(bindingIndex < GetBindingCount());
     return mBindingInfo[bindingIndex];
 }
 
 const BindingInfo& BindGroupLayoutInternalBase::GetAPIBindingInfo(
     APIBindingIndex bindingIndex) const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     BindingIndex index = BindingIndex(uint32_t(bindingIndex));
-    DAWN_ASSERT(index < mBindingInfo.size());
+    DAWN_CHECK(index < mBindingInfo.size());
     // Assert this is a user-facing binding and not an private internal binding.
-    DAWN_ASSERT(mBindingMap.contains(mBindingInfo[index].binding));
+    DAWN_CHECK(mBindingMap.contains(mBindingInfo[index].binding));
     return mBindingInfo[index];
 }
 
 const BindGroupLayoutInternalBase::BindingMap& BindGroupLayoutInternalBase::GetBindingMap() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mBindingMap;
 }
 
 APIBindingIndex BindGroupLayoutInternalBase::GetAPIBindingIndex(BindingNumber bindingNumber) const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     const auto& it = mBindingMap.find(bindingNumber);
-    DAWN_ASSERT(it != mBindingMap.end());
+    DAWN_CHECK(it != mBindingMap.end());
     return it->second;
 }
 
 const BindGroupLayoutInternalBase::BoundExternalTextureMap&
 BindGroupLayoutInternalBase::GetBoundExternalTextureMap() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mBoundExternalTextureMap;
 }
 
 BindingIndex BindGroupLayoutInternalBase::AsBindingIndex(APIBindingIndex bindingIndex) const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     // Assert this is a user-facing binding and not a private internal binding, and that it
     // represents an internal bindings.
     BindingIndex index = BindingIndex(uint32_t(bindingIndex));
-    DAWN_ASSERT(index < GetBindingCount());
-    DAWN_ASSERT(mBindingMap.contains(mBindingInfo[index].binding));
+    DAWN_CHECK(index < GetBindingCount());
+    DAWN_CHECK(mBindingMap.contains(mBindingInfo[index].binding));
     return index;
 }
 
@@ -898,50 +903,50 @@ bool BindGroupLayoutInternalBase::EqualityFunc::operator()(
 }
 
 bool BindGroupLayoutInternalBase::IsEmpty() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mBindingInfo.empty();
 }
 
 BindingIndex BindGroupLayoutInternalBase::GetBindingCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return GetBindingTypeStart(BindingTypeOrder_ExternalTexture);
 }
 
 BindingIndex BindGroupLayoutInternalBase::GetDynamicBufferCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return GetBindingTypeEnd(BindingTypeOrder_DynamicBuffer) -
            GetBindingTypeStart(BindingTypeOrder_DynamicBuffer);
 }
 
 uint32_t BindGroupLayoutInternalBase::GetDynamicStorageBufferCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mDynamicStorageBufferCount;
 }
 
 uint32_t BindGroupLayoutInternalBase::GetUnverifiedBufferCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mUnverifiedBufferCount;
 }
 
 uint32_t BindGroupLayoutInternalBase::GetAPIStaticSamplerCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mValidationBindingCounts.staticSamplerCount;
 }
 
 uint32_t BindGroupLayoutInternalBase::GetStaticSamplerCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return uint32_t(GetBindingTypeEnd(BindingTypeOrder_StaticSampler) -
                     GetBindingTypeStart(BindingTypeOrder_StaticSampler));
 }
 
 uint32_t BindGroupLayoutInternalBase::GetExternalTextureCount() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return uint32_t(GetBindingTypeEnd(BindingTypeOrder_ExternalTexture) -
                     GetBindingTypeStart(BindingTypeOrder_ExternalTexture));
 }
 
 const BindingCounts& BindGroupLayoutInternalBase::GetValidationBindingCounts() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mValidationBindingCounts;
 }
 
@@ -1003,17 +1008,17 @@ BeginEndRange<APIBindingIndex> BindGroupLayoutInternalBase::GetExternalTextureIn
 }
 
 bool BindGroupLayoutInternalBase::NeedsCrossBindingValidation() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mNeedsCrossBindingValidation;
 }
 
 uint32_t BindGroupLayoutInternalBase::GetBindingCountForBindGroupCreation() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     return mValidationBindingCounts.totalCount - mValidationBindingCounts.staticSamplerCount;
 }
 
 size_t BindGroupLayoutInternalBase::GetBindingDataSize() const {
-    DAWN_ASSERT(!IsError());
+    DAWN_CHECK(!IsError());
     // | ------ buffer-specific ----------| ------------ object pointers -------------|
     // | --- offsets + sizes -------------| --------------- Ref<ObjectBase> ----------|
     // Followed by:
@@ -1023,10 +1028,10 @@ size_t BindGroupLayoutInternalBase::GetBindingDataSize() const {
     const size_t bindingCount = size_t(mBindingInfo.size());
 
     size_t objectPointerStart = bufferCount * sizeof(BufferBindingData);
-    DAWN_ASSERT(IsAligned(objectPointerStart, alignof(Ref<ObjectBase>)));
+    DAWN_CHECK(IsAligned(objectPointerStart, alignof(Ref<ObjectBase>)));
     size_t bufferSizeArrayStart =
         Align(objectPointerStart + bindingCount * sizeof(Ref<ObjectBase>), sizeof(uint64_t));
-    DAWN_ASSERT(IsAligned(bufferSizeArrayStart, alignof(uint64_t)));
+    DAWN_CHECK(IsAligned(bufferSizeArrayStart, alignof(uint64_t)));
     return bufferSizeArrayStart + mUnverifiedBufferCount * sizeof(uint64_t);
 }
 
@@ -1040,9 +1045,9 @@ BindGroupLayoutInternalBase::ComputeBindingDataPointers(void* dataStart) const {
     uint64_t* unverifiedBufferSizes =
         AlignPtr(reinterpret_cast<uint64_t*>(bindings + bindingCount), sizeof(uint64_t));
 
-    DAWN_ASSERT(IsPtrAligned(bufferData, alignof(BufferBindingData)));
-    DAWN_ASSERT(IsPtrAligned(bindings, alignof(Ref<ObjectBase>)));
-    DAWN_ASSERT(IsPtrAligned(unverifiedBufferSizes, alignof(uint64_t)));
+    DAWN_CHECK(IsPtrAligned(bufferData, alignof(BufferBindingData)));
+    DAWN_CHECK(IsPtrAligned(bindings, alignof(Ref<ObjectBase>)));
+    DAWN_CHECK(IsPtrAligned(unverifiedBufferSizes, alignof(uint64_t)));
 
     return {{bufferData, GetBindingTypeEnd(BindingTypeOrder_RegularBuffer)},
             {bindings, GetBindingCount()},

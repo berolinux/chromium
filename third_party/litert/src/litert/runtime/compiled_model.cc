@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "litert/c/options/litert_cpu_options.h"
+#include "litert/cc/internal/scoped_weight_source.h"
 #include "tflite/mutable_op_resolver.h"
 
 #if !defined(LITERT_WINDOWS_OS)
@@ -54,7 +55,6 @@
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "absl/types/span.h"  // from @com_google_absl
 #include "litert/c/internal/litert_accelerator.h"
-#include "litert/c/internal/litert_delegate_wrapper.h"
 #include "litert/c/internal/litert_logging.h"
 #include "litert/c/internal/litert_runtime_context.h"
 #include "litert/c/internal/litert_scheduling_info.h"
@@ -380,6 +380,8 @@ Expected<void> LiteRtCompiledModelT::InitializeRuntime(
           profiler_ =
               new LiteRtProfilerT(/*max_profiling_buffer_entries=*/2048);
         }
+        interpreter_options.SetDisableDelegateClustering(
+            runtime_options.disable_delegate_clustering);
 
         // Create error reporter based on mode
         switch (runtime_options.error_reporter_mode) {
@@ -1095,10 +1097,9 @@ LiteRtCompiledModelT::GetTensorBufferRequirements(const TfLiteTensor* tensor) {
   LiteRtTensorBufferRequirements litert_cpu_buffer_requirements;
   LiteRtTensorBufferType cpu_buffer_type[] = {
       kLiteRtTensorBufferTypeHostMemory};
-  uint32_t cpu_buffer_strides[] = {0};
   LITERT_RETURN_IF_ERROR(LiteRtCreateTensorBufferRequirements(
       /*num_supported_tensor_buffer_types=*/1, cpu_buffer_type, tensor->bytes,
-      /*num_strides=*/1, cpu_buffer_strides, &litert_cpu_buffer_requirements));
+      /*num_strides=*/0, /*strides=*/nullptr, &litert_cpu_buffer_requirements));
   cpu_buffer_requirements_[tensor_id] =
       LiteRtTensorBufferRequirementsPtr(litert_cpu_buffer_requirements);
   return const_cast<LiteRtTensorBufferRequirementsT*>(
@@ -1440,7 +1441,7 @@ Expected<void> LiteRtCompiledModelT::RegisterBuffer(
     bool buffer_is_cpu_compatible =
         buffer->buffer_type() == kLiteRtTensorBufferTypeHostMemory ||
         IsUserCustomBuffer(buffer->buffer_type()) || buffer->is_opencl_memory();
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(__linux__) && defined(__aarch64__))
     if (buffer->buffer_type() == kLiteRtTensorBufferTypeAhwb) {
       if (__builtin_available(android 26, *)) {
         if (auto ahwb = buffer->GetAhwbBuffer()) {
@@ -2101,6 +2102,13 @@ Expected<void> LiteRtCompiledModelT::ResizeInputTensorImpl(
       return Unexpected(kLiteRtStatusErrorInvalidArgument,
                         "Tensor does not have a dynamic shape.");
     }
+  }
+
+  // Clears all custom memory allocations for the tensors in the signature.
+  const auto clear_status = runner->ClearCustomAllocations();
+  if (clear_status != kTfLiteOk) {
+    return Unexpected(kLiteRtStatusErrorRuntimeFailure,
+                      "Failed to clear custom allocations");
   }
 
   // Resize the input tensor using TFLite's SignatureRunner API

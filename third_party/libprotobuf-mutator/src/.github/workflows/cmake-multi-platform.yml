@@ -4,12 +4,13 @@ name: CMake on multiple platforms
 
 on:
   push:
-    branches: [ "master" ]
   pull_request:
-    branches: [ "master" ]
+  schedule:
+    - cron: '0 2 * * 5'  # Every Friday at 2am
 
 jobs:
   build:
+    name: Build (${{ matrix.os }}, bundled ${{ matrix.bundled_protobuf }}, ${{ matrix.build_type }})
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -23,19 +24,41 @@ jobs:
       #
       # To add more build types (Release, Debug, RelWithDebInfo, etc.) customize the build_type list.
       matrix:
-        os: [ubuntu-latest]
+        os: [ubuntu-24.04]
         build_type: [Release, Debug]
         c_compiler: [clang]
+        cpp_compiler: [clang++]
+        bundled_protobuf: ['ON', 'OFF']
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
+            build_type: Release
             c_compiler: clang
             cpp_compiler: clang++
+            bundled_protobuf: 'OFF'
+          - os: ubuntu-22.04
+            build_type: Debug
+            c_compiler: clang
+            cpp_compiler: clang++
+            bundled_protobuf: 'OFF'
 
     steps:
     - uses: actions/checkout@v3
 
-    - name: Install Ninja
-      run: sudo apt install -y ninja-build
+    - name: Install Deps
+      run: |
+        ubuntu_packages=(
+          liblzma-dev
+          ninja-build
+        )
+        if [[ ${{ matrix.bundled_protobuf }} == OFF ]]; then
+          ubuntu_packages+=(
+            libprotobuf-dev
+            protobuf-compiler
+          )
+        fi
+        set -x
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y "${ubuntu_packages[@]}"
 
     - name: Set reusable strings
       # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
@@ -50,9 +73,11 @@ jobs:
       run: >
         cmake -B ${{ steps.strings.outputs.build-output-dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
+        -DCMAKE_CXX_FLAGS='-Werror'
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
+        -DCMAKE_C_FLAGS='-Werror'
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-        -DLIB_PROTO_MUTATOR_DOWNLOAD_PROTOBUF=ON
+        -DLIB_PROTO_MUTATOR_DOWNLOAD_PROTOBUF=${{ matrix.bundled_protobuf }}
         -GNinja
         -S ${{ github.workspace }}
 

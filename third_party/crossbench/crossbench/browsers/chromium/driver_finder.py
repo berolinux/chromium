@@ -74,24 +74,32 @@ class ChromeDriverFinder:
       return
     raise RuntimeError("Cannot download chromedriver for remote browser yet")
 
+  def _get_build_dir(self) -> pth.AnyPath:
+    if build_dir := helper.find_build_dir(self.browser.app_path,
+                                          self.host_platform):
+      return build_dir
+    # Fallback if no args.gn found
+    if self.browser.platform.is_android:
+      # out/android/bin/chrome_apk.
+      return self.browser.app_path.parents[1]
+    # out/linux/chrome, out/win/chrome.exe, out/mac/Chrome.app, etc.
+    return self.browser.app_path.parent
+
   def find_local_build(self) -> pth.LocalPath:
     assert self.browser.app_path, "Missing browser app path"
-    # assume it's a local build
-    lookup_dir: pth.LocalPath = self.host_platform.local_path(
-        # out/mac/Chrome.app/Contents/MacOS/Chrome vs out/mac/chromedriver.
-        self.browser.app_path.parents[3] if self.browser.platform.is_macos
-        # out/android/bin/chrome_apk vs out/android/clang_x64/chromedriver.
-        else self.browser.app_path.parents[1] /
-        "clang_x64" if self.browser.platform.is_android
-        # out/linux/chrome vs out/linux/chromedriver.
-        else self.browser.app_path.parent)
-    driver_path = lookup_dir / "chromedriver"
+    build_dir = self.host_platform.local_path(self._get_build_dir())
+    driver_path = (
+        build_dir /
+        helper.get_chromedriver_target(self.browser.platform.is_android))
     if self.host_platform.is_win:
       driver_path = driver_path.with_suffix(".exe")
     if self.host_platform.is_file(driver_path):
       return driver_path
     error_message: list[str] = [f"Driver '{driver_path}' does not exist."]
-    error_message += [helper.BUILD_CHROMEDRIVER_INSTRUCTIONS]
+    error_message += [
+        helper.get_chromedriver_build_instructions(
+            build_dir, self.browser.platform.is_android)
+    ]
     raise DriverNotFoundError("\n".join(error_message))
 
   def download(self) -> pth.LocalPath:

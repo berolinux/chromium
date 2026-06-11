@@ -156,6 +156,7 @@ enum ynn_unary_operator {
   ynn_unary_square,
   ynn_unary_square_root,
   ynn_unary_tanh,
+  ynn_unary_poly3,
 };
 
 // Defines a unary operation of a single input to a single output.
@@ -164,12 +165,53 @@ enum ynn_status ynn_define_unary(ynn_subgraph_t subgraph,
                                  uint32_t input_a_id, uint32_t* output_id,
                                  uint32_t flags);
 
+// Defines a polynomial operation of a single input to a single
+// output: y = coefficients[degree]*x^degree + ... + coefficients[0]
+enum ynn_status ynn_define_unary_polynomial(ynn_subgraph_t subgraph,
+                                            uint32_t input_id, size_t degree,
+                                            const float* coefficients,
+                                            uint32_t* output_id,
+                                            uint32_t flags);
+
 // A helper for `ynn_define_unary` with `op` = `ynn_unary_convert`, which is
 // capable of defining the output value.
-enum ynn_status ynn_define_convert(ynn_subgraph_t subgraph, uint32_t input_a_id,
+enum ynn_status ynn_define_convert(ynn_subgraph_t subgraph, uint32_t input_id,
                                    enum ynn_type type, uint32_t zero_point_id,
                                    uint32_t scale_id, uint32_t* output_id,
                                    uint32_t flags);
+
+// A helper for `ynn_define_unary` with `op` = `ynn_unary_convert`, which is
+// capable of defining the output value.
+enum ynn_status ynn_define_convert_v2(ynn_subgraph_t subgraph,
+                                      uint32_t input_id, enum ynn_type type,
+                                      uint32_t* output_id, uint32_t flags);
+
+// Conceptually, a quantized tensor has the value `x*scale + zero_point`, where
+// `x` is the quantized tensor, `scale` is an fp32 tensor, and `zero_point` is
+// an int32 tensor. Like any other elementwise op, the `scale` and `zero_point`
+// tensors must have the same shape as `x`. These tensors are usually broadcasts
+// in at least some of the dimensions. Some common quantization schemes include:
+// - Per-tensor quantization: `zero_point_id` and `scale_id` both refer to
+//   broadcasted scalar values.
+// - Per-channel quantization: `zero_point_id` refers to a broadcasted scalar,
+//   `scale_id` refers to a tensor with a single non-broadcasted dimension.
+// - Blockwise quantization: `zero_point_id` refers to a broadcasted scalar,
+//   `scale_id` refers to a tensor that is broadcasted by a block size factor,
+//   and then reshaped.
+
+// Define a quantize operation. `output_id` will be a tensor of type `type`
+// quantized with `zero_point_id` and `scale_id`.
+enum ynn_status ynn_define_quantize(ynn_subgraph_t subgraph, uint32_t input_id,
+                                    enum ynn_type type, uint32_t zero_point_id,
+                                    uint32_t scale_id, uint32_t* output_id,
+                                    uint32_t flags);
+
+// Define a dequantize operation. `output_id` will be a tensor of type `type`
+// dequantized from `input_id` using `zero_point_id` and `scale_id`.
+enum ynn_status ynn_define_dequantize(ynn_subgraph_t subgraph,
+                                      uint32_t input_id, uint32_t zero_point_id,
+                                      uint32_t scale_id, enum ynn_type type,
+                                      uint32_t* output_id, uint32_t flags);
 
 enum ynn_binary_operator {
   ynn_binary_invalid = 0,
@@ -292,6 +334,13 @@ enum ynn_status ynn_define_static_slice(
     ynn_subgraph_t subgraph, size_t num_axes, const int32_t* axes,
     const int64_t* begins, const int64_t* ends, const int64_t* strides,
     uint32_t input_id, uint32_t* output_id, uint32_t flags);
+
+// Extracts the range of indices `[0, end)` in `axes` dimensions, where `end` is
+// the extent of the same axis in the template value.
+enum ynn_status ynn_define_slice_like(ynn_subgraph_t subgraph, size_t num_axes,
+                                      const int32_t* axes, uint32_t input_id,
+                                      uint32_t template_id, uint32_t* output_id,
+                                      uint32_t flags);
 
 // Copy the input to the output, using a permutation to select the dimensions of
 // the input.

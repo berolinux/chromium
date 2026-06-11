@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 from __future__ import annotations
 
+import argparse
 import contextlib
 import json
 import pathlib
@@ -25,7 +26,7 @@ from crossbench.probes.trace_processor.trace_processor import \
     TraceProcessorProbe
 from crossbench.runner.groups.session import BrowserSessionRunGroup
 from crossbench.runner.groups.thread import RunThreadGroup
-from crossbench.runner.runner import Runner, ThreadMode
+from crossbench.runner.runner import CacheTemperature, Runner, ThreadMode
 from tests import test_helper
 from tests.crossbench.mock_browser import MockChromeDev
 from tests.crossbench.mock_helper import MockBenchmark
@@ -163,6 +164,19 @@ class RunnerTestCase(BaseRunnerTestCase):
     # no runs => is_success == false
     self.assertFalse(runner.is_success)
 
+  def test_cache_temperatures_arg_parsing(self):
+    parser = argparse.ArgumentParser()
+    Runner._add_run_arguments(MockBenchmark, parser)
+    Runner._add_output_arguments(MockBenchmark, parser)
+
+    # Test default (no flag)
+    args = parser.parse_args(["--out-dir", "out"])
+    self.assertEqual(args.cache_temperatures, [CacheTemperature.DEFAULT])
+
+    # Test flag present (no args)
+    args = parser.parse_args(["--cache-temperatures", "--out-dir", "out"])
+    self.assertEqual(args.cache_temperatures, list(CacheTemperature.all()))
+
   def test_dry_run(self):
     self.test_run(is_dry_run=True)
 
@@ -224,14 +238,11 @@ class RunnerTestCase(BaseRunnerTestCase):
     runs_dir = browser_dir / "runs"
     run_symlink = runs_dir / (runs_dir / str(run.index)).readlink()
     self.assertEqual(run_symlink.resolve(), run.out_dir)
-    self._validate_internal_probes(run, runner)
+    self._validate_probes(run, runner)
 
-  def _validate_internal_probes(self, run, runner):
+  def _validate_probes(self, run, runner):
     for probe in runner.probes:
-      if not probe.is_internal:
-        continue
-      result = run.results[probe]
-      self.assertTrue(result)
+      probe.validate_result(run)
 
   def test_single_story_run_mock_probe_partial_setup_fail(self):
     runner = self.single_story_runner(throw=False)
@@ -253,7 +264,7 @@ class RunnerTestCase(BaseRunnerTestCase):
     failed_run = list(runner.runs)[0]
     self.assertFalse(failed_run.is_success)
     self.assertTrue(failed_run.results[probe].is_empty)
-    self._validate_internal_probes(failed_run, runner)
+    self._validate_probes(failed_run, runner)
 
   def test_single_story_run_mock_probe_calls(self):
     # Make sure start / stop are called.
@@ -333,7 +344,7 @@ class RunnerTestCase(BaseRunnerTestCase):
     self.assertEqual(failed_run.index, 2)
     self.assertFalse(failed_run.is_success)
     self.assertTrue(failed_run.results[probe].is_empty)
-    self._validate_internal_probes(failed_run, runner)
+    self._validate_probes(failed_run, runner)
 
   def test_attach_probe_twice(self):
     runner = self.default_runner()

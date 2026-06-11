@@ -37,6 +37,7 @@
 #include "components/metrics/metrics_pref_names.h"
 #include "components/metrics/metrics_provider.h"
 #include "components/metrics/metrics_service_client.h"
+#include "components/metrics/version_utils.h"
 #include "components/network_time/network_time_tracker.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
@@ -436,11 +437,7 @@ void MetricsLog::RecordCoreSystemProfile(
 #endif
 
   metrics::SystemProfileProto::OS* os = system_profile->mutable_os();
-#if BUILDFLAG(IS_CHROMEOS)
-  os->set_name("CrOS");
-#else
-  os->set_name(base::SysInfo::OperatingSystemName());
-#endif
+  os->set_name(GetOperatingSystemName());
   os->set_version(base::SysInfo::OperatingSystemVersion());
 
 // On ChromeOS, KernelVersion refers to the Linux kernel version and
@@ -475,9 +472,10 @@ void MetricsLog::RecordCoreSystemProfile(
 void MetricsLog::RecordHistogramDelta(std::string_view histogram_name,
                                       const base::HistogramSamples& snapshot) {
   DCHECK(!closed_);
-  log_metadata_.AddSampleCount(snapshot.TotalCount());
-  EncodeHistogramDelta(histogram_name, snapshot,
-                       uma_proto_.add_histogram_event());
+  if (EncodeHistogramDelta(histogram_name, snapshot,
+                           [&] { return uma_proto_.add_histogram_event(); })) {
+    log_metadata_.AddSampleCount(snapshot.TotalCount());
+  }
 }
 
 void MetricsLog::RecordPreviousSessionData(

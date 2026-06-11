@@ -212,8 +212,8 @@ template("dawn_test") {
           deps = []
         }
         deps += [
-          "$dawn_root/third_party/gn/dxc:copy_dxil_dll",
-          "$dawn_root/third_party/gn/dxc:dxcompiler",
+          "${dawn_dxc_gn_dir}:copy_dxil_dll",
+          "${dawn_dxc_gn_dir}:dxcompiler",
         ]
       } else {
         if (!defined(data_deps)) {
@@ -328,6 +328,7 @@ dawn_test("dawn_unittests") {
     "DawnNativeTest.cpp",
     "DawnNativeTest.h",
     "unittests/AlgebraTests.cpp",
+    "unittests/AssertTests.cpp",
     "unittests/AsyncTaskTests.cpp",
     "unittests/BitSetRangeIteratorTests.cpp",
     "unittests/BuddyAllocatorTests.cpp",
@@ -392,6 +393,7 @@ dawn_test("dawn_unittests") {
     "unittests/native/LimitsTests.cpp",
     "unittests/native/MemoryInstrumentationTests.cpp",
     "unittests/native/ObjectContentHasherTests.cpp",
+    "unittests/native/SkipValidationTests.cpp",
     "unittests/native/StreamTests.cpp",
     "unittests/validation/BindGroupValidationTests.cpp",
     "unittests/validation/BufferValidationTests.cpp",
@@ -626,6 +628,7 @@ source_set("end2end_tests_sources") {
     "end2end/BufferHostMappedPointerTests.h",
     "end2end/BufferRobustnessTests.cpp",
     "end2end/BufferTests.cpp",
+    "end2end/BufferViewTests.cpp",
     "end2end/BufferZeroInitTests.cpp",
     "end2end/ClipDistancesTests.cpp",
     "end2end/ClipSpaceTests.cpp",
@@ -727,6 +730,7 @@ source_set("end2end_tests_sources") {
     "end2end/TextureCorruptionTests.cpp",
     "end2end/TextureFormatTests.cpp",
     "end2end/TextureFormatsTier1Tests.cpp",
+    "end2end/TextureSampleCompare2DTests.cpp",
     "end2end/TextureShaderBuiltinTests.cpp",
     "end2end/TextureSubresourceTests.cpp",
     "end2end/TextureViewTests.cpp",
@@ -992,6 +996,7 @@ dawn_test("dawn_perf_tests") {
     "perf_tests/DawnPerfTestPlatform.cpp",
     "perf_tests/DawnPerfTestPlatform.h",
     "perf_tests/DrawCallPerf.cpp",
+    "perf_tests/LoadStoreOpPerfTest.cpp",
     "perf_tests/MatrixVectorMultiplyPerf.cpp",
     "perf_tests/ShaderRobustnessPerf.cpp",
     "perf_tests/SubresourceTrackingPerf.cpp",

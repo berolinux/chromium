@@ -236,6 +236,7 @@ void PrintViewManager::PrintPreviewDone() {
     MaybeUnblockScriptedPreviewRPH();
     scripted_print_preview_rph_ = nullptr;
   }
+  ClearPrintPreviewSettings();
   print_preview_state_ = NOT_PREVIEWING;
   print_preview_rfh_ = nullptr;
   for (auto& observer : GetTestObservers()) {
@@ -286,12 +287,19 @@ bool PrintViewManager::PrintPreview(
   // Users can send print commands all they want and it is beyond
   // PrintViewManager's control. Just ignore the extra commands.
   // See http://crbug.com/40240300 for example.
-  if (print_preview_state_ != NOT_PREVIEWING)
+  if (print_preview_state_ != NOT_PREVIEWING) {
     return false;
+  }
 
   // Don't print / print preview crashed tabs.
-  if (IsCrashed() || !rfh->IsRenderFrameLive())
+  if (IsCrashed() || !rfh->IsRenderFrameLive()) {
     return false;
+  }
+
+  // Don't print / print preview fenched frames.
+  if (rfh->IsNestedWithinFencedFrame()) {
+    return false;
+  }
 
   GetPrintRenderFrame(rfh)->InitiatePrintPreview(
 #if BUILDFLAG(IS_CHROMEOS)
@@ -369,9 +377,10 @@ void PrintViewManager::SetupScriptedPrintPreview(
   }
 }
 
-void PrintViewManager::ShowScriptedPrintPreview(bool source_is_modifiable) {
-  if (print_preview_state_ != SCRIPTED_PREVIEW)
+void PrintViewManager::ShowScriptedPrintPreview() {
+  if (print_preview_state_ != SCRIPTED_PREVIEW) {
     return;
+  }
 
   DCHECK(print_preview_rfh_);
   if (GetCurrentTargetFrame() != print_preview_rfh_)
@@ -382,12 +391,11 @@ void PrintViewManager::ShowScriptedPrintPreview(bool source_is_modifiable) {
   RejectPrintPreviewRequestIfRestricted(
       print_preview_rfh_->GetGlobalId(),
       base::BindOnce(&PrintViewManager::OnScriptedPrintPreviewCallback,
-                     weak_factory_.GetWeakPtr(), source_is_modifiable,
+                     weak_factory_.GetWeakPtr(),
                      print_preview_rfh_->GetGlobalId()));
 }
 
 void PrintViewManager::OnScriptedPrintPreviewCallback(
-    bool source_is_modifiable,
     content::GlobalRenderFrameHostId rfh_id,
     bool should_proceed) {
 #if BUILDFLAG(ENTERPRISE_CONTENT_ANALYSIS)
@@ -398,24 +406,33 @@ void PrintViewManager::OnScriptedPrintPreviewCallback(
     return;
   }
 
-  if (print_preview_state_ != SCRIPTED_PREVIEW)
+  if (print_preview_state_ != SCRIPTED_PREVIEW) {
     return;
+  }
 
   DCHECK(print_preview_rfh_);
 
   auto* rfh = content::RenderFrameHost::FromID(rfh_id);
-  if (!rfh || rfh != print_preview_rfh_)
+  if (!rfh || rfh != print_preview_rfh_) {
     return;
+  }
 
   // Running a dialog causes an exit to webpage-initiated fullscreen.
-  // http://crbug.com/41322524
-  if (web_contents()->IsFullscreen())
+  // https://crbug.com/41322524
+  if (web_contents()->IsFullscreen()) {
+    // Return early if `this` got destroyed inside ExitFullscreen().
+    // https://crbug.com/517047197
+    auto weak_this = weak_factory_.GetWeakPtr();
     web_contents()->ExitFullscreen(true);
+    if (!weak_this) {
+      return;
+    }
+  }
 
   auto* dialog_controller = PrintPreviewDialogController::GetInstance();
   CHECK(dialog_controller);
   mojom::RequestPrintPreviewParams params;
-  params.is_modifiable = source_is_modifiable;
+  params.is_modifiable = !print_preview_rfh_->GetProcess()->IsPdf();
   dialog_controller->PrintPreview(web_contents(), params);
 
   PrintPreviewAllowedForTesting();
@@ -423,11 +440,22 @@ void PrintViewManager::OnScriptedPrintPreviewCallback(
 
 void PrintViewManager::RequestPrintPreview(
     mojom::RequestPrintPreviewParamsPtr params) {
+  auto* rfh = GetCurrentTargetFrame();
+  if (rfh->IsNestedWithinFencedFrame()) {
+    // Either the renderer should have checked and disallowed the request for
+    // fenced frames in ChromeClient, or PrintPreview() above should have
+    // checked. Ignore the request and mark it as bad if those checks didn't
+    // happen for some reason.
+    bad_message::ReceivedBadMessage(rfh->GetProcess(),
+                                    bad_message::PVM_PRINT_FENCED_FRAME);
+    return;
+  }
+
 #if BUILDFLAG(ENTERPRISE_CONTENT_ANALYSIS)
   set_analyzing_content(/*analyzing=*/true);
 #endif
   RejectPrintPreviewRequestIfRestricted(
-      GetCurrentTargetFrame()->GetGlobalId(),
+      rfh->GetGlobalId(),
       base::BindOnce(&PrintViewManager::OnRequestPrintPreviewCallback,
                      weak_factory_.GetWeakPtr(), std::move(params),
                      GetCurrentTargetFrame()->GetGlobalId()));
@@ -448,11 +476,18 @@ void PrintViewManager::OnRequestPrintPreviewCallback(
   // Double-check that the RenderFrameHost is still alive and has a live
   // RenderFrame, since the DLP check is potentially asynchronous.
   auto* render_frame_host = content::RenderFrameHost::FromID(rfh_id);
-  if (!render_frame_host || !render_frame_host->IsRenderFrameLive())
+  if (!render_frame_host || !render_frame_host->IsRenderFrameLive()) {
     return;
+  }
 
-  if (params->webnode_only)
+  // Also check it is active. Only active RFHs should show UI elements.
+  if (!render_frame_host->IsActive()) {
+    return;
+  }
+
+  if (params->webnode_only) {
     PrintPreviewForWebNode(render_frame_host);
+  }
 
   auto* dialog_controller = PrintPreviewDialogController::GetInstance();
   CHECK(dialog_controller);

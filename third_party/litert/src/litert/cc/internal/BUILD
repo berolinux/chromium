@@ -15,7 +15,7 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("//litert/build_common:special_rule.bzl", "get_compatible_with_portable")
+load("//litert/build_common:special_rule.bzl", "friends_of_litert_runtime_builtin_static", "get_compatible_with_portable")
 
 package(
     # copybara:uncomment default_applicable_licenses = ["@org_tensorflow//tensorflow:license"],
@@ -95,6 +95,7 @@ cc_library(
         "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
         "//litert/cc:litert_ranked_tensor_type",
+        "//litert/cc:litert_tensor_buffer_requirements",
         "//litert/cc:litert_tensor_buffer_types",
         "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/log:absl_check",
@@ -127,6 +128,7 @@ cc_test(
     srcs = ["litert_c_types_printing_test.cc"],
     deps = [
         ":litert_c_types_printing",
+        ":litert_logging",
         "//litert/c:litert_layout",
         "//litert/c:litert_model_types",
         "//litert/c:litert_op_code",
@@ -165,6 +167,76 @@ cc_library(
     hdrs = ["litert_handle.h"],
 )
 
+cc_library(
+    name = "litert_context_wrapper",
+    hdrs = ["litert_context_wrapper.h"],
+    deps = [
+        "//litert/c:litert_common",
+        "//litert/c/internal:litert_compiler_context_header",
+        "//litert/c/internal:litert_runtime_context_header",
+    ],
+)
+
+cc_library(
+    name = "litert_opaque_options_wrapper",
+    hdrs = ["litert_opaque_options_wrapper.h"],
+    deps = [
+        ":litert_context_wrapper",
+        ":litert_handle",
+        "//litert/c:litert_common",
+        "//litert/cc:litert_expected",
+        "//litert/cc:litert_macros",
+    ],
+)
+
+cc_test(
+    name = "litert_opaque_options_wrapper_test",
+    srcs = ["litert_opaque_options_wrapper_test.cc"],
+    deps = [
+        ":litert_context_wrapper",
+        ":litert_opaque_options_wrapper",
+        ":litert_options_wrapper",
+        "//litert/c:litert_common",
+        "//litert/c/internal:litert_compiler_context_testonly",
+        "//litert/cc:litert_expected",
+        "//litert/cc:litert_macros",
+        "//litert/cc:litert_opaque_options",
+        "//litert/cc:litert_options",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "litert_options_wrapper",
+    hdrs = ["litert_options_wrapper.h"],
+    deps = [
+        ":litert_context_wrapper",
+        ":litert_handle",
+        ":litert_opaque_options_wrapper",
+        "//litert/c:litert_common",
+        "//litert/cc:litert_expected",
+        "//litert/cc:litert_macros",
+    ],
+)
+
+cc_test(
+    name = "litert_options_wrapper_test",
+    srcs = ["litert_options_wrapper_test.cc"],
+    deps = [
+        ":litert_context_wrapper",
+        ":litert_options_wrapper",
+        "//litert/c:litert_common",
+        "//litert/c:litert_opaque_options",
+        "//litert/c:litert_options",
+        "//litert/c/internal:litert_compiler_context_testonly",
+        "//litert/cc:litert_expected",
+        "//litert/cc:litert_macros",
+        "//litert/cc:litert_opaque_options",
+        "//litert/cc:litert_options",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "litert_handle_test",
     srcs = ["litert_handle_test.cc"],
@@ -196,7 +268,6 @@ cc_library(
     deps = [
         ":litert_detail",
         ":litert_numerics",
-        "//litert/c:litert_common",
         "//litert/c:litert_layout",
         "//litert/c:litert_model_types",
         "//litert/cc:litert_expected",
@@ -619,7 +690,7 @@ cc_test(
 cc_library(
     name = "scoped_file",
     srcs = ["scoped_file.cc"] + select({
-        "@platforms//os:windows": ["scoped_file_win.cc"],
+        "//litert:windows": ["scoped_file_win.cc"],
         "//conditions:default": ["scoped_file_posix.cc"],
     }),
     hdrs = ["scoped_file.h"],
@@ -679,8 +750,8 @@ cc_library(
     name = "litert_runtime_builtin_static",
     srcs = ["litert_runtime_builtin.cc"],
     hdrs = ["litert_runtime_builtin.h"],
-    # The visibility is for testing only, otherwise it would be private.
-    visibility = [
+    visibility = friends_of_litert_runtime_builtin_static() + [
+        # This extra visibility is for testing only.
         "//litert/cc:__pkg__",
         "//litert/kotlin/src/tests/google:__pkg__",
     ],

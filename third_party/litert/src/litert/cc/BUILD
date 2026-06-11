@@ -12,19 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-
-# copybara:uncomment load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("//litert/build_common:litert_build_defs.bzl", "cc_library_with_testonly_vis")
 load("//litert/build_common:special_rule.bzl", "get_compatible_with_portable", "gles_headers", "gles_linkopts", "litert_android_linkopts")
 load("//litert/integration_test:litert_device.bzl", "litert_device_exec", "litert_device_test")
-# copybara:uncomment load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
-# copybara:uncomment load("@build_bazel_rules_apple//apple:macos.bzl", "macos_unit_test")
 
-# copybara:uncomment LITERT_MIN_IOS_VERSION = "14.0"
+LITERT_MIN_IOS_VERSION = "14.0"
 
-# copybara:uncomment LITERT_MIN_MACOS_VERSION = "14.0"
+# TODO(b/502961597): Re-enable litert_tensor_buffer_test_cc_macos test once the test is fixed.
+# LITERT_MIN_MACOS_VERSION = "14.0"
 
 package(
     # copybara:uncomment default_applicable_licenses = ["@org_tensorflow//tensorflow:license"],
@@ -63,7 +62,7 @@ cc_test(
     name = "litert_any_test",
     srcs = ["litert_any_test.cc"],
     linkopts = select({
-        "@org_tensorflow//tensorflow:android": ["-llog"],
+        "//litert:android": ["-llog"],
         "//conditions:default": [],
     }),
     deps = [
@@ -143,8 +142,8 @@ cc_library(
     hdrs = ["litert_expected.h"],
     compatible_with = get_compatible_with_portable(),
     deps = [
+        ":litert_common",
         "//litert/c:litert_common",
-        "//litert/cc:litert_common",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
@@ -210,11 +209,11 @@ cc_library(
     srcs = ["litert_opaque_options.cc"],
     hdrs = ["litert_opaque_options.h"],
     deps = [
+        ":litert_common",
         ":litert_expected",
         ":litert_macros",
         "//litert/c:litert_common",
         "//litert/c:litert_opaque_options",
-        "//litert/cc:litert_common",
         "//litert/cc/internal:litert_handle",
         "@com_google_absl//absl/strings:string_view",
     ],
@@ -289,10 +288,12 @@ cc_library(
         ":litert_macros",
         ":litert_model_types",
         ":litert_options",
+        ":litert_profiler",
         ":litert_ranked_tensor_type",
         ":litert_tensor_buffer",
         ":litert_tensor_buffer_requirements",
         ":litert_tensor_buffer_types",
+        "//litert/c:litert_any",
         "//litert/c:litert_common",
         "//litert/c:litert_layout",
         "//litert/c:litert_metrics",
@@ -302,6 +303,7 @@ cc_library(
         "//litert/cc/internal:litert_consts",
         "//litert/cc/internal:litert_handle",
         "@com_google_absl//absl/algorithm:container",
+        "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/strings:string_view",
@@ -329,7 +331,7 @@ cc_library(
 #         "//litert/test:matchers",
 #         "//litert/test:simple_model",
 #     ] + select({
-#         "@org_tensorflow//tensorflow:android": [
+#         "//litert:android": [
 #             "//tflite/delegates/gpu/gl:egl_environment",
 #         ],
 #         "//conditions:default": [],
@@ -349,9 +351,12 @@ litert_device_test(
         "//litert/c:litert_common",
         "//litert/c/internal:litert_logging",
         "//litert/test:common",
-        "//litert/test:matchers",
+        "//litert/test:matchers_oss",
+        "//litert/vendors/qualcomm/core/utils:test_main",
+        "//litert/vendors/qualcomm/core/utils:test_utils",
         "@com_google_absl//absl/strings:string_view",
-        "@com_google_googletest//:gtest_main",
+        "@com_google_absl//absl/types:span",
+        "@com_google_googletest//:gtest",
     ],
 )
 
@@ -399,7 +404,7 @@ litert_device_test(
 #         "//litert/test:simple_model",
 #         "@opencl_headers",
 #     ] + select({
-#         "@org_tensorflow//tensorflow:android": [
+#         "//litert:android": [
 #             "//litert/runtime/accelerators/gpu:ml_drift_cl_gl_accelerator",  # buildcleaner: keep
 #             "//tflite/delegates/gpu/cl:cl_device",
 #             "//tflite/delegates/gpu/cl:gl_interop",
@@ -476,6 +481,15 @@ litert_device_test(
 #         "requires-gpu-nvidia",
 #     ],
 #     deps = [
+#         ":litert_common",
+#         ":litert_compiled_model",
+#         ":litert_environment",
+#         ":litert_event",
+#         ":litert_expected",
+#         ":litert_macros",
+#         ":litert_model",
+#         ":litert_options",
+#         ":litert_tensor_buffer",
 #         "@com_google_googletest//:gtest_main",
 #         "@com_google_absl//absl/debugging:leak_check",
 #         "@com_google_absl//absl/log:absl_log",
@@ -487,15 +501,6 @@ litert_device_test(
 #         "//litert/c:litert_event_type",
 #         "//litert/c:litert_profiler_event",
 #         "//litert/c:litert_tensor_buffer_types",
-#         "//litert/cc:litert_common",
-#         "//litert/cc:litert_compiled_model",
-#         "//litert/cc:litert_environment",
-#         "//litert/cc:litert_event",
-#         "//litert/cc:litert_expected",
-#         "//litert/cc:litert_macros",
-#         "//litert/cc:litert_model",
-#         "//litert/cc:litert_options",
-#         "//litert/cc:litert_tensor_buffer",
 #         "//litert/cc/internal:litert_platform_support",
 #         "//litert/cc/options:litert_gpu_options",
 #         "//litert/cc/options:litert_runtime_options",
@@ -533,6 +538,7 @@ litert_device_test(
 #         "@com_google_absl//absl/log:absl_log",
 #         "@com_google_absl//absl/strings",
 #         "@com_google_absl//absl/types:span",
+#         "//third_party/apple_frameworks:Metal",
 #         "//third_party/apple_frameworks:XCTest",
 #         "//litert/c:litert_common",
 #         "//litert/c:litert_environment_options",
@@ -598,7 +604,7 @@ litert_device_test(
 #         "//litert/test:simple_model",
 #         "@opencl_headers",
 #     ] + select({
-#         "@org_tensorflow//tensorflow:android": [
+#         "//litert:android": [
 #             "//litert/runtime/accelerators/gpu/google:jet_gpu_accelerator",  # buildcleaner: keep
 #             "//tflite/delegates/gpu/cl:cl_device",
 #             "//tflite/delegates/gpu/cl:gl_interop",
@@ -623,6 +629,7 @@ cc_library(
         # copybara:comment_end
     ],
     deps = [
+        ":litert_common",
         ":litert_expected",
         ":litert_layout",
         "//litert/c:litert_common",
@@ -630,7 +637,6 @@ cc_library(
         "//litert/c:litert_layout",
         "//litert/c:litert_tensor_buffer",
         "//litert/c/internal:litert_logging",
-        "//litert/cc:litert_common",
         "//litert/cc/internal:litert_handle",
         "//litert/cc/internal:litert_tensor_buffer_without_registry",
         "@com_google_absl//absl/types:span",
@@ -686,7 +692,6 @@ cc_test(
         ":litert_layout",
         ":litert_macros",
         ":litert_options",
-        ":litert_profiler",
         ":litert_ranked_tensor_type",
         ":litert_tensor_buffer",
         ":litert_tensor_buffer_requirements",
@@ -695,6 +700,7 @@ cc_test(
         "//litert/c:litert_compiled_model",
         "//litert/c:litert_tensor_buffer",
         "//litert/c:litert_tensor_buffer_types",
+        "//litert/c/internal:litert_scheduling_info",
         "//litert/cc/options:litert_runtime_options",
         "//litert/test:common",
         "//litert/test:matchers",
@@ -731,6 +737,7 @@ cc_library_with_testonly_vis(
         "//litert/c:litert_any",
         "//litert/c:litert_common",
         "//litert/c:litert_environment_options",
+        "//litert/c/internal:litert_logging",
         "//litert/cc/internal:litert_handle",
         "//litert/cc/internal:litert_runtime_proxy",
         "@com_google_absl//absl/types:span",
@@ -742,7 +749,7 @@ cc_test(
     name = "litert_environment_test",
     srcs = ["litert_environment_test.cc"],
     linkopts = select({
-        "@org_tensorflow//tensorflow:android": ["-llog"],
+        "//litert:android": ["-llog"],
         "//conditions:default": [],
     }),
     deps = [
@@ -773,6 +780,7 @@ cc_library(
         # copybara:comment_end
     ],
     deps = [
+        ":litert_environment",
         ":litert_expected",
         ":litert_macros",
         "//litert/c:litert_common",
@@ -780,7 +788,6 @@ cc_library(
         "//litert/c:litert_gl_types",
         "//litert/c:litert_opencl_types",
         "//litert/c:litert_profiler_event",
-        "//litert/cc:litert_environment",
         "//litert/cc/internal:litert_handle",
     ],
 )
@@ -790,9 +797,9 @@ cc_test(
     srcs = ["litert_event_test.cc"],
     linkopts = litert_android_linkopts() + gles_linkopts(),
     deps = [
+        ":litert_environment",
         ":litert_event",
         "//litert/c:litert_event_type",
-        "//litert/cc:litert_environment",
         "//litert/cc/internal:litert_platform_support",
         "//litert/test:matchers",
         "@com_google_googletest//:gtest_main",
@@ -913,11 +920,11 @@ cc_test(
         ":litert_element_type",
         ":litert_layout",
         ":litert_model",
+        ":litert_model_types",
+        ":litert_ranked_tensor_type",
         "//litert/c:litert_common",
         "//litert/c:litert_layout",
-        "//litert/c:litert_model",
         "//litert/c:litert_op_code",
-        "//litert/cc:litert_ranked_tensor_type",
         "//litert/cc/internal:litert_extended_model",
         "//litert/core/model",
         "//litert/test:common",
@@ -944,7 +951,6 @@ cc_library(
         ":litert_common",
         ":litert_expected",
         ":litert_tensor_buffer_types",
-        "//litert/c:litert_common",
         "//litert/c/internal:litert_logging",
         "@com_google_absl//absl/types:span",
     ],
@@ -977,11 +983,13 @@ cc_library(
         # copybara:comment_end
     ],
     deps = [
+        ":litert_common",
         ":litert_environment",
         ":litert_event",
         ":litert_expected",
         ":litert_macros",
         ":litert_ranked_tensor_type",
+        ":litert_tensor_buffer_requirements",
         ":litert_tensor_buffer_types",
         "//litert/c:litert_common",
         "//litert/c:litert_custom_tensor_buffer",
@@ -993,7 +1001,6 @@ cc_library(
         "//litert/c:litert_tensor_buffer_types",
         "//litert/c:litert_webgpu_types",
         "//litert/c/internal:litert_tensor_buffer_registry",  # buildcleaner: keep
-        "//litert/cc:litert_common",
         "//litert/cc/internal:litert_handle",
         "//litert/cc/internal:litert_tensor_buffer_without_registry",
         "@com_google_absl//absl/cleanup",
@@ -1035,6 +1042,7 @@ cc_test(
 #         ":litert_model",
 #         ":litert_ranked_tensor_type",
 #         ":litert_tensor_buffer",
+#         ":litert_tensor_buffer_requirements",
 #         ":litert_tensor_buffer_types",
 #         "@com_google_googletest//:gtest_main",
 #         "@com_google_absl//absl/debugging:leak_check",
@@ -1057,7 +1065,7 @@ cc_test(
 #         "//tflite/delegates/gpu/cl:cl_device",
 #         "//tflite/delegates/gpu/cl:opencl_wrapper",
 #     ] + select({
-#         "@org_tensorflow//tensorflow:android": [
+#         "//litert:android": [
 #             "//tflite/delegates/gpu/cl:gl_interop",
 #             "//tflite/delegates/gpu/gl:egl_environment",
 #         ],
@@ -1103,6 +1111,7 @@ cc_library_with_testonly_vis(
         "//litert/c/options:litert_mediatek_options",
         "//litert/c/options:litert_qualcomm_options",
         "//litert/c/options:litert_runtime_options",
+        "//litert/c/options:litert_samsung_options",
         "//litert/cc/internal:litert_handle",
         "//litert/cc/internal:scoped_file",
         "//litert/cc/internal:scoped_weight_source",
@@ -1114,6 +1123,7 @@ cc_library_with_testonly_vis(
         "//litert/cc/options:litert_mediatek_options",
         "//litert/cc/options:litert_qualcomm_options",
         "//litert/cc/options:litert_runtime_options",
+        "//litert/cc/options:litert_samsung_options",
         "//litert/core:options",
         "@com_google_absl//absl/container:flat_hash_map",
     ],
@@ -1157,71 +1167,57 @@ cc_library(
     ],
 )
 
-# copybara:uncomment_begin(google-only)
-# objc_library(
-#     name = "LitertTensorBufferTestLibrary",
-#     testonly = True,
-#     srcs = ["litert_tensor_buffer_test.mm"],
-#     data = [
-#         "//litert/test:testdata/simple_model.tflite",
-#     ],
-#     deps = [
-#         ":litert_compiled_model",
-#         ":litert_environment",
-#         ":litert_environment_options",
-#         ":litert_event",
-#         ":litert_expected",
-#         ":litert_layout",
-#         ":litert_macros",
-#         ":litert_tensor_buffer",
-#         "//third_party/apple_frameworks:Metal",
-#         "//third_party/apple_frameworks:XCTest",
-#         "//litert/cc/internal:litert_handle",
-#         "//litert/cc/internal:litert_platform_support",
-#         "//litert/runtime/accelerators/gpu:ml_drift_metal_accelerator",
-#         "//litert/test:common",
-#         "//litert/test:matchers",
-#         "//litert/test:metal_test_helper",
-#         "//litert/test:simple_model",
-#         "//tflite/delegates/gpu/metal:metal_device",
-#     ],
-# )
-#
-# macos_unit_test(
-#     name = "litert_tensor_buffer_test_cc_macos",
-#     minimum_os_version = LITERT_MIN_MACOS_VERSION,
-#     deps = [":LitertTensorBufferTestLibrary"],
-# )
-#
-# ios_unit_test(
-#     name = "litert_tensor_buffer_test_cc_ios",
-#     minimum_os_version = LITERT_MIN_IOS_VERSION,
-#     runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_default_runner",
-#     tags = [
-#         "manual",
-#         "nobuilder",
-#         "notap",
-#     ],
-#     deps = [":LitertTensorBufferTestLibrary"],
-# )
-#
-# macos_unit_test(
-#     name = "litert_compiled_model_metal_test_cc_macos",
-#     minimum_os_version = LITERT_MIN_MACOS_VERSION,
-#     deps = [":litert_compiled_model_metal_test"],
-# )
-#
-# ios_unit_test(
-#     name = "litert_compiled_model_metal_test_cc_ios",
-#     minimum_os_version = LITERT_MIN_IOS_VERSION,
-#     # copybara:uncomment runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_default_runner",
-#     tags = [
-#         "manual",
-#         "notap",
-#     ],
-#     deps = [":litert_compiled_model_metal_test"],
-# )
-# copybara:uncomment_end(google-only)
+objc_library(
+    name = "LitertTensorBufferTestLibrary",
+    testonly = True,
+    srcs = ["litert_tensor_buffer_test.mm"],
+    data = [
+        "//litert/test:testdata/simple_model.tflite",
+    ],
+    deps = [
+        ":litert_compiled_model",
+        ":litert_environment",
+        ":litert_environment_options",
+        ":litert_event",
+        ":litert_expected",
+        ":litert_layout",
+        ":litert_macros",
+        ":litert_tensor_buffer",
+        "//litert/cc/internal:litert_handle",
+        "//litert/cc/internal:litert_platform_support",
+        "//litert/runtime/accelerators/gpu:ml_drift_metal_accelerator",
+        "//litert/test:common",
+        "//litert/test:matchers",
+        "//litert/test:metal_test_helper",
+        "//litert/test:simple_model",
+        "//tflite/delegates/gpu/metal:metal_device",
+        "//third_party/apple_frameworks:Metal",
+        "//third_party/apple_frameworks:XCTest",
+    ],
+)
+
+ios_unit_test(
+    name = "litert_tensor_buffer_test_cc_ios",
+    minimum_os_version = LITERT_MIN_IOS_VERSION,
+    runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_default_runner",
+    tags = [
+        "manual",
+        "nobuilder",
+        "notap",
+    ],
+    deps = [":LitertTensorBufferTestLibrary"],
+)
+
+ios_unit_test(
+    name = "litert_compiled_model_metal_test_cc_ios",
+    minimum_os_version = LITERT_MIN_IOS_VERSION,
+    runner = "@build_bazel_rules_apple//apple/testing/default_runner:ios_default_runner",
+    tags = [
+        "manual",
+        "notap",
+    ],
+    deps = [":litert_compiled_model_metal_test"],
+)
 
 # -----------------------------------------------------------------------------
 # LiteRT C++ APIs which needs to use (dynamic) C Runtime Framework.
@@ -1261,6 +1257,7 @@ cc_library(
         "//litert/cc/options:litert_gpu_options.h",
         "//litert/cc/options:litert_mediatek_options.h",
         "//litert/cc/options:litert_qualcomm_options.h",
+        "//litert/cc/options:litert_samsung_options.h",
         "//litert/cc/options:litert_runtime_options.h",
         "//litert/cc/options:litert_intel_openvino_options.h",
         "//litert/cc/options:litert_magic_number_options.h",
@@ -1347,9 +1344,10 @@ cc_library(
         "//tflite/core/api",
         "//tflite/profiling:memory_info",
         "//tflite/profiling:profile_buffer",
+        "//tflite/types:half",
     ] + select({
         # Windows excludes some options to avoid unnecessary dependencies.
-        "@platforms//os:windows": [],
+        "//litert:windows": [],
         "//conditions:default": [
             "//litert/cc/dynamic_runtime:litert_op_options",
             # C++ NPU Options API targets.

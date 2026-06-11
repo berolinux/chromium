@@ -34,6 +34,7 @@
 #                       Do not modify this file directly
 ################################################################################
 
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//src/tint:flags.bzl", "COPTS")
 load("@bazel_skylib//lib:selects.bzl", "selects")
 cc_library(
@@ -76,6 +77,7 @@ cc_library(
     "unicode.h",
   ],
   deps = [
+    "//src/tint/utils",
     "//src/tint/utils/containers",
     "//src/tint/utils/ice",
     "//src/tint/utils/macros",
@@ -100,6 +102,7 @@ cc_library(
     "unicode_test.cc",
   ],
   deps = [
+    "//src/tint/utils",
     "//src/tint/utils/containers",
     "//src/tint/utils/ice",
     "//src/tint/utils/macros",

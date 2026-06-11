@@ -431,7 +431,7 @@ GPU_ENVIRONMENT_DEPS = [
     "//tflite/delegates/gpu/cl:cl_device",
     "//tflite/delegates/gpu/cl:opencl_wrapper",
 ] + select({
-    "@org_tensorflow//tensorflow:android": [
+    "//litert:android": [
         "//tflite/delegates/gpu/cl:gl_interop",
         "//tflite/delegates/gpu/gl:egl_environment",
     ],
@@ -594,6 +594,7 @@ cc_test(
 #         "@com_google_absl//absl/strings:string_view",
 #         "@com_google_absl//absl/types:span",
 #         "//third_party/odml/infra/fabric/runtime:executor",
+#         "//third_party/odml/infra/fabric/runtime:inference_program",
 #         "//third_party/odml/infra/northbound/aot:buffer_management",
 #         "//third_party/odml/infra/northbound/aot:emission_graph",
 #         "//third_party/odml/infra/northbound/aot:hardware_buffer",
@@ -604,6 +605,7 @@ cc_test(
 #         "//litert/c:litert_options",
 #         "//litert/c:litert_tensor_buffer",
 #         "//litert/c:litert_tensor_buffer_types",
+#         "//litert/c/internal:litert_runtime_context_header",
 #         "//litert/cc:litert_buffer_ref",
 #         "//litert/core:environment",
 #         "//litert/core:filesystem",
@@ -688,6 +690,7 @@ cc_library(
         "//litert/c/internal:litert_delegate_wrapper",
         "//litert/c/internal:litert_logging",
         "//litert/c/internal:litert_scheduling_info",
+        "//litert/cc/internal:scoped_weight_source",
         "//litert/cc:litert_buffer_ref",
         "//litert/cc:litert_expected",
         "//litert/cc:litert_macros",
@@ -849,7 +852,7 @@ cc_test(
         "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/types:span",
     ] + gtest_main_no_heapcheck_deps() + select({
-        "@org_tensorflow//tensorflow:android": [
+        "//litert:android": [
             "//tflite/delegates/gpu/gl:egl_environment",
             "//tflite/delegates/gpu/gl:gl_buffer",
         ],
@@ -1063,8 +1066,8 @@ cc_test(
 cc_library(
     name = "metal_info",
     srcs = select({
-        "@platforms//os:ios": ["metal_info.cc"],
-        "@platforms//os:macos": ["metal_info.cc"],
+        "//litert:ios": ["metal_info.cc"],
+        "//litert:macos": ["metal_info.cc"],
         "//conditions:default": [],
     }),
     hdrs = ["metal_info.h"],

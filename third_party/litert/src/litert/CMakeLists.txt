@@ -39,6 +39,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # The codebase has deprecated Error constructors that are still in use
 add_compile_options(
   -Wno-deprecated-declarations
+  -Wno-nullability-completeness
   -Wno-return-type
   -fpermissive
 )
@@ -245,3 +246,8 @@ add_subdirectory(runtime)
 add_subdirectory(compiler)
 add_subdirectory(vendors)
 add_subdirectory(tools)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tensor/CMakeLists.txt")
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tensor"
+                   "${CMAKE_CURRENT_BINARY_DIR}/tensor")
+endif()

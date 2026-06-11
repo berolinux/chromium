@@ -13,7 +13,6 @@
 #include "src/heap/mutable-page.h"
 #include "src/wasm/baseline/liftoff-assembler.h"
 #include "src/wasm/baseline/parallel-move-inl.h"
-#include "src/wasm/object-access.h"
 #include "src/wasm/wasm-linkage.h"
 #include "src/wasm/wasm-objects.h"
 
@@ -405,9 +404,9 @@ void LiftoffAssembler::CheckTierUp(int declared_func_index, int budget_used,
     LoadInstanceDataFromFrame(instance_data);
   }
 
-  constexpr int kArrayOffset = wasm::ObjectAccess::ToTagged(
-      WasmTrustedInstanceData::kTieringBudgetArrayOffset);
-  Ld_d(budget_array, MemOperand(instance_data, kArrayOffset));
+  Ld_d(budget_array,
+       FieldMemOperand(instance_data,
+                       WasmTrustedInstanceData::kTieringBudgetArrayOffset));
 
   int budget_arr_offset = kInt32Size * declared_func_index;
 
@@ -506,13 +505,13 @@ void LiftoffAssembler::LoadFromInstance(Register dst, Register instance,
   DCHECK_LE(0, offset);
   switch (size) {
     case 1:
-      Ld_b(dst, MemOperand(instance, offset));
+      Ld_b(dst, FieldMemOperand(instance, offset));
       break;
     case 4:
-      Ld_w(dst, MemOperand(instance, offset));
+      Ld_w(dst, FieldMemOperand(instance, offset));
       break;
     case 8:
-      Ld_d(dst, MemOperand(instance, offset));
+      Ld_d(dst, FieldMemOperand(instance, offset));
       break;
     default:
       UNIMPLEMENTED();
@@ -522,7 +521,7 @@ void LiftoffAssembler::LoadFromInstance(Register dst, Register instance,
 void LiftoffAssembler::LoadTaggedPointerFromInstance(Register dst,
                                                      Register instance,
                                                      int32_t offset) {
-  LoadTaggedField(dst, MemOperand(instance, offset));
+  LoadTaggedField(dst, FieldMemOperand(instance, offset));
 }
 
 void LiftoffAssembler::ResetOSRTarget() {}
@@ -543,8 +542,8 @@ void LiftoffAssembler::LoadTaggedPointer(Register dst, Register src_addr,
 }
 
 void LiftoffAssembler::LoadProtectedPointer(Register dst, Register src_addr,
-                                            int32_t offset_imm) {
-  LoadProtectedPointerField(dst, MemOperand{src_addr, offset_imm});
+                                            int32_t field_offset) {
+  LoadProtectedPointerField(dst, FieldMemOperand(src_addr, field_offset));
 }
 
 void LiftoffAssembler::LoadFullPointer(Register dst, Register src_addr,
@@ -1264,28 +1263,35 @@ void LiftoffAssembler::AtomicCompareExchangeTaggedPointer(
     Register dst_addr, Register offset_reg, uintptr_t offset_imm,
     LiftoffRegister expected, LiftoffRegister new_value, LiftoffRegister result,
     uint32_t* trapping_load_pc, LiftoffRegList pinned) {
+  UseScratchRegisterScope temps(this);
   AtomicCompareExchange(
       dst_addr, offset_reg, offset_imm, expected, new_value, result,
       COMPRESS_POINTERS_BOOL ? StoreType::kI32Store : StoreType::kI64Store,
       trapping_load_pc, false);
 
   if constexpr (COMPRESS_POINTERS_BOOL) {
+    Bstrpick_d(result.gp(), result.gp(), 31, 0);
     add_d(result.gp(), result.gp(), kPtrComprCageBaseRegister);
   }
 
   if (v8_flags.disable_write_barriers) return;
-  // Emit the write barrier.
+  // We only need a write barrier if the CAS was successful.
+  // For LOONG64, if the expected and result are different, it is assumed that
+  // cmpxchg has not updated the value.
   Label exit;
+  Register scratch = temps.Acquire();
+  Sub_w(scratch, result.gp(), Operand(expected.gp()));
+  Branch(&exit, ne, scratch, Operand(zero_reg));
+
+  // Emit the write barrier.
   JumpIfSmi(new_value.gp(), &exit);
   CheckPageFlag(dst_addr, MemoryChunk::kPointersFromHereAreInterestingMask,
                 kZero, &exit);
   CheckPageFlag(new_value.gp(), MemoryChunk::kPointersToHereAreInterestingMask,
                 kZero, &exit);
 
-  UseScratchRegisterScope temps(this);
   Operand offset_op = Operand(offset_imm);
   if (offset_reg.is_valid()) {
-    Register scratch = temps.Acquire();
     bstrpick_d(scratch, offset_reg, 31, 0);
     if (offset_imm) {
       Add_d(scratch, scratch, offset_op);
@@ -1646,6 +1652,10 @@ void LiftoffAssembler::emit_i64_muli(LiftoffRegister dst, LiftoffRegister lhs,
   MacroAssembler::li(scratch, Operand(imm));
   MacroAssembler::Mul_d(dst.gp(), lhs.gp(), scratch);
 }
+
+void LiftoffAssembler::emit_i64_mul_wide_s() { UNIMPLEMENTED(); }
+
+void LiftoffAssembler::emit_i64_mul_wide_u() { UNIMPLEMENTED(); }
 
 bool LiftoffAssembler::emit_i64_divs(LiftoffRegister dst, LiftoffRegister lhs,
                                      LiftoffRegister rhs,

@@ -144,6 +144,13 @@ class PasswordFormManager : public PasswordFormManagerForUI,
 
   bool IsSavingAllowed() const { return is_saving_allowed_; }
 
+  bool IsNonPasswordLoginDetected() const {
+    return is_non_password_login_detected_;
+  }
+  void SetNonPasswordLoginDetected(bool detected) {
+    is_non_password_login_detected_ = detected;
+  }
+
   // Returns true if |*this| manages http authentication.
   bool IsHttpAuth() const;
 
@@ -158,7 +165,8 @@ class PasswordFormManager : public PasswordFormManagerForUI,
   // |observed_form()|, initiates filling and stores predictions in
   // |predictions_|.
   void ProcessServerPredictions(
-      const std::map<autofill::FormSignature, FormPredictions>& predictions);
+      const std::map<std::pair<autofill::FormSignature, int>, FormPredictions>&
+          predictions);
 
   // Stores model predictions in the `parser_`.
   void ProcessModelPredictions(
@@ -174,7 +182,8 @@ class PasswordFormManager : public PasswordFormManagerForUI,
   // for server predictions.
   void UpdateFormManagerWithFormChanges(
       const autofill::FormData& observed_form_data,
-      const std::map<autofill::FormSignature, FormPredictions>& predictions);
+      const std::map<std::pair<autofill::FormSignature, int>, FormPredictions>&
+          predictions);
 
   void UpdateSubmissionIndicatorEvent(
       autofill::mojom::SubmissionIndicatorEvent event);
@@ -413,7 +422,8 @@ class PasswordFormManager : public PasswordFormManagerForUI,
   // Updates the server predictions stored in `parser_` with predictions
   // relevant for `observed_form_or_digest_`.
   void UpdateServerPredictionsForObservedForm(
-      const std::map<autofill::FormSignature, FormPredictions>& predictions);
+      const std::map<std::pair<autofill::FormSignature, int>, FormPredictions>&
+          predictions);
 
   // Creates a timer to wait for server side predictions. On timeout (or on
   // receiving server side predictions), `Fill()` is triggered.
@@ -518,6 +528,9 @@ class PasswordFormManager : public PasswordFormManagerForUI,
   // The decision is captured at the provisional save time while it can be
   // already different for the landing page.
   bool is_saving_allowed_ = true;
+
+  // Stores if a non-password login was detected.
+  bool is_non_password_login_detected_ = false;
 
   // Stores if Save() was called when FormFetcher was in WAITING state.
   // In that case we should schedule a Save() call, when FormFecher is ready.

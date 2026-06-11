@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/webgpu/CommandBufferWGPU.h"
 
 #include <vector>
@@ -176,8 +181,9 @@ void EncodeComputePass(const DawnProcTable& wgpu,
 
             case Command::WriteTimestamp: {
                 auto cmd = commands.NextCommand<WriteTimestampCmd>();
-                wgpu.computePassEncoderWriteTimestamp(
-                    passEncoder, ToBackend(cmd->querySet)->GetInnerHandle(), cmd->queryIndex);
+                wgpu.computePassEncoderWriteTimestamp(passEncoder,
+                                                      ToBackend(cmd->querySet)->GetInnerHandle(),
+                                                      uint32_t{cmd->queryIndex});
                 break;
             }
 
@@ -303,7 +309,7 @@ void EncodeRenderPass(const Device* device,
 
             case Command::BeginOcclusionQuery: {
                 auto cmd = commands.NextCommand<BeginOcclusionQueryCmd>();
-                wgpu.renderPassEncoderBeginOcclusionQuery(passEncoder, cmd->queryIndex);
+                wgpu.renderPassEncoderBeginOcclusionQuery(passEncoder, uint32_t{cmd->queryIndex});
                 break;
             }
 
@@ -315,8 +321,9 @@ void EncodeRenderPass(const Device* device,
 
             case Command::WriteTimestamp: {
                 auto cmd = commands.NextCommand<WriteTimestampCmd>();
-                wgpu.renderPassEncoderWriteTimestamp(
-                    passEncoder, ToBackend(cmd->querySet)->GetInnerHandle(), cmd->queryIndex);
+                wgpu.renderPassEncoderWriteTimestamp(passEncoder,
+                                                     ToBackend(cmd->querySet)->GetInnerHandle(),
+                                                     uint32_t{cmd->queryIndex});
                 break;
             }
 
@@ -516,7 +523,7 @@ void CaptureTimestampWriteCommand(CaptureContext& captureContext, CommandIterato
     schema::CommandBufferCommandWriteTimestampCmd data{{
         .data = {{
             .querySetId = captureContext.GetId(cmd.querySet),
-            .queryIndex = cmd.queryIndex,
+            .queryIndex = uint32_t{cmd.queryIndex},
         }},
     }};
     Serialize(captureContext, data);
@@ -611,7 +618,7 @@ MaybeError CaptureRenderPass(CaptureContext& captureContext, CommandIterator& co
                 const auto& cmd = *commands.NextCommand<BeginOcclusionQueryCmd>();
                 schema::CommandBufferCommandBeginOcclusionQueryCmd data{{
                     .data = {{
-                        .queryIndex = cmd.queryIndex,
+                        .queryIndex = uint32_t{cmd.queryIndex},
                     }},
                 }};
                 Serialize(captureContext, data);
@@ -681,16 +688,13 @@ MaybeError CaptureRenderPass(CaptureContext& captureContext, CommandIterator& co
     return {};
 }
 
-template <typename T>
 MaybeError AddReferencedPassResourceUsages(CaptureContext& captureContext,
-                                           const std::vector<T>& syncScopeResourceUsages) {
-    for (const auto& usages : syncScopeResourceUsages) {
-        for (auto buffer : usages.buffers) {
-            DAWN_TRY(captureContext.AddResource(ToBackend(buffer)));
-        }
-        for (auto texture : usages.textures) {
-            DAWN_TRY(captureContext.AddResource(ToBackend(texture)));
-        }
+                                           const SyncScopeResourceUsage& usages) {
+    for (auto buffer : usages.buffers) {
+        DAWN_TRY(captureContext.AddResource(ToBackend(buffer)));
+    }
+    for (auto texture : usages.textures) {
+        DAWN_TRY(captureContext.AddResource(ToBackend(texture)));
     }
     return {};
 }
@@ -708,9 +712,13 @@ MaybeError CommandBuffer::AddReferenced(CaptureContext& captureContext) {
     for (auto querySet : resourceUsages.usedQuerySets) {
         DAWN_TRY(captureContext.AddResource(ToBackend(querySet)));
     }
-    DAWN_TRY(AddReferencedPassResourceUsages(captureContext, resourceUsages.renderPasses));
+    for (const auto& usages : resourceUsages.renderPasses) {
+        DAWN_TRY(AddReferencedPassResourceUsages(captureContext, usages));
+    }
     for (const auto& pass : resourceUsages.computePasses) {
-        DAWN_TRY(AddReferencedPassResourceUsages(captureContext, pass.dispatchUsages));
+        for (const auto& usages : pass.dispatchUsages) {
+            DAWN_TRY(AddReferencedPassResourceUsages(captureContext, usages));
+        }
     }
 
     CommandBufferResourceUsages usedResources;
@@ -974,8 +982,8 @@ MaybeError CommandBuffer::CaptureCreationParameters(CaptureContext& captureConte
                 schema::CommandBufferCommandResolveQuerySetCmd data{{
                     .data = {{
                         .querySetId = captureContext.GetId(cmd.querySet.Get()),
-                        .firstQuery = cmd.firstQuery,
-                        .queryCount = cmd.queryCount,
+                        .firstQuery = uint32_t{cmd.firstQuery},
+                        .queryCount = uint32_t{cmd.queryCount},
                         .destinationId = captureContext.GetId(cmd.destination.Get()),
                         .destinationOffset = cmd.destinationOffset,
                     }},
@@ -1006,8 +1014,8 @@ ResultOrError<WGPUCommandBuffer> CommandBuffer::Encode() {
     WGPUCommandEncoder innerEncoder =
         wgpu.deviceCreateCommandEncoder(ToBackend(GetDevice())->GetInnerHandle(), nullptr);
 
-    size_t nextComputePassNumber = 0;
-    size_t nextRenderPassNumber = 0;
+    PassIndex nextComputePassNumber{0};
+    PassIndex nextRenderPassNumber{0};
 
     Command type;
     while (mCommands.NextCommandId(&type)) {
@@ -1092,15 +1100,16 @@ ResultOrError<WGPUCommandBuffer> CommandBuffer::Encode() {
             case Command::ResolveQuerySet: {
                 auto cmd = mCommands.NextCommand<ResolveQuerySetCmd>();
                 wgpu.commandEncoderResolveQuerySet(
-                    innerEncoder, ToBackend(cmd->querySet)->GetInnerHandle(), cmd->firstQuery,
-                    cmd->queryCount, ToBackend(cmd->destination)->GetInnerHandle(),
-                    cmd->destinationOffset);
+                    innerEncoder, ToBackend(cmd->querySet)->GetInnerHandle(),
+                    uint32_t{cmd->firstQuery}, uint32_t{cmd->queryCount},
+                    ToBackend(cmd->destination)->GetInnerHandle(), cmd->destinationOffset);
                 break;
             }
             case Command::WriteTimestamp: {
                 auto cmd = mCommands.NextCommand<WriteTimestampCmd>();
-                wgpu.commandEncoderWriteTimestamp(
-                    innerEncoder, ToBackend(cmd->querySet)->GetInnerHandle(), cmd->queryIndex);
+                wgpu.commandEncoderWriteTimestamp(innerEncoder,
+                                                  ToBackend(cmd->querySet)->GetInnerHandle(),
+                                                  uint32_t{cmd->queryIndex});
                 break;
             }
             case Command::InsertDebugMarker: {

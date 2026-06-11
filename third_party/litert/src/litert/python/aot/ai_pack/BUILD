@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@org_tensorflow//tensorflow:pytype.default.bzl", "pytype_strict_contrib_test", "pytype_strict_library")
+load("//litert/python:pytype.bzl", "pytype_strict_contrib_test", "pytype_strict_library")
 
 package(
     # copybara:uncomment default_applicable_licenses = ["@org_tensorflow//tensorflow:license"],
@@ -32,6 +32,8 @@ pytype_strict_library(
         "//litert/python/aot/vendors/mediatek:target",
         "//litert/python/aot/vendors/qualcomm:qualcomm_backend",
         "//litert/python/aot/vendors/qualcomm:target",
+        "//litert/python/aot/vendors/samsung:samsung_backend",
+        "//litert/python/aot/vendors/samsung:target",
     ],
 )
 

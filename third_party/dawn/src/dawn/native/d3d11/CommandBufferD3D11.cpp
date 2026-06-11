@@ -25,6 +25,11 @@
 // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// TODO(crbug.com/40285824): Remove this and convert code to safer constructs.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "dawn/native/d3d11/CommandBufferD3D11.h"
 
 #include <algorithm>
@@ -52,6 +57,7 @@
 #include "dawn/native/d3d11/DeviceD3D11.h"
 #include "dawn/native/d3d11/Forward.h"
 #include "dawn/native/d3d11/PipelineLayoutD3D11.h"
+#include "dawn/native/d3d11/PipelineStateTrackerD3D11.h"
 #include "dawn/native/d3d11/QuerySetD3D11.h"
 #include "dawn/native/d3d11/RenderPipelineD3D11.h"
 #include "dawn/native/d3d11/TextureD3D11.h"
@@ -294,8 +300,9 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
         return {};
     };
 
-    size_t nextComputePassNumber = 0;
-    size_t nextRenderPassNumber = 0;
+    PipelineStateTracker pipelineStateTracker(commandContext);
+    PassIndex nextComputePassNumber{0};
+    PassIndex nextRenderPassNumber{0};
 
     Command type;
     while (mCommands.NextCommandId(&type)) {
@@ -309,7 +316,7 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
                     }
                     DAWN_TRY(LazyClearSyncScope(scope));
                 }
-                DAWN_TRY(ExecuteComputePass(commandContext));
+                DAWN_TRY(ExecuteComputePass(commandContext, &pipelineStateTracker));
 
                 nextComputePassNumber++;
                 break;
@@ -332,7 +339,7 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
                 }
                 DAWN_TRY(
                     LazyClearSyncScope(GetResourceUsages().renderPasses[nextRenderPassNumber]));
-                DAWN_TRY(ExecuteRenderPass(cmd, commandContext));
+                DAWN_TRY(ExecuteRenderPass(cmd, commandContext, &pipelineStateTracker));
 
                 nextRenderPassNumber++;
                 break;
@@ -485,14 +492,11 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
             case Command::ResolveQuerySet: {
                 ResolveQuerySetCmd* cmd = mCommands.NextCommand<ResolveQuerySetCmd>();
                 QuerySet* querySet = ToBackend(cmd->querySet.Get());
-                uint32_t firstQuery = cmd->firstQuery;
-                uint32_t queryCount = cmd->queryCount;
                 Buffer* destination = ToBackend(cmd->destination.Get());
-                uint64_t destinationOffset = cmd->destinationOffset;
 
                 DAWN_TRY(destination->TrackUsage(commandContext, pendingSerial));
-                DAWN_TRY(querySet->Resolve(commandContext, firstQuery, queryCount, destination,
-                                           destinationOffset));
+                DAWN_TRY(querySet->Resolve(commandContext, cmd->firstQuery, cmd->queryCount,
+                                           destination, cmd->destinationOffset));
                 break;
             }
 
@@ -502,6 +506,8 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
 
             case Command::WriteBuffer: {
                 WriteBufferCmd* cmd = mCommands.NextCommand<WriteBufferCmd>();
+                uint8_t* data = mCommands.NextData<uint8_t>(cmd->size);
+
                 if (cmd->size == 0) {
                     // Skip no-op writes.
                     continue;
@@ -509,7 +515,6 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
 
                 Buffer* dstBuffer = ToBackend(cmd->buffer.Get());
                 DAWN_TRY(dstBuffer->TrackUsage(commandContext, pendingSerial));
-                uint8_t* data = mCommands.NextData<uint8_t>(cmd->size);
                 DAWN_TRY(dstBuffer->Write(commandContext, cmd->offset, data, cmd->size));
 
                 break;
@@ -531,7 +536,8 @@ MaybeError CommandBuffer::Execute(const ScopedSwapStateCommandRecordingContext* 
 }
 
 MaybeError CommandBuffer::ExecuteComputePass(
-    const ScopedSwapStateCommandRecordingContext* commandContext) {
+    const ScopedSwapStateCommandRecordingContext* commandContext,
+    PipelineStateTracker* pipelineStateTracker) {
     ComputePipeline* lastPipeline = nullptr;
     ComputePassBindGroupTracker bindGroupTracker(commandContext);
 
@@ -582,7 +588,7 @@ MaybeError CommandBuffer::ExecuteComputePass(
             case Command::SetComputePipeline: {
                 SetComputePipelineCmd* cmd = mCommands.NextCommand<SetComputePipelineCmd>();
                 lastPipeline = ToBackend(cmd->pipeline).Get();
-                lastPipeline->ApplyNow(commandContext);
+                lastPipeline->ApplyNow(pipelineStateTracker);
                 bindGroupTracker.OnSetPipeline(lastPipeline);
                 immediates.OnSetPipeline(lastPipeline);
                 break;
@@ -632,7 +638,8 @@ MaybeError CommandBuffer::ExecuteComputePass(
 
 MaybeError CommandBuffer::ExecuteRenderPass(
     BeginRenderPassCmd* renderPass,
-    const ScopedSwapStateCommandRecordingContext* commandContext) {
+    const ScopedSwapStateCommandRecordingContext* commandContext,
+    PipelineStateTracker* pipelineStateTracker) {
     // For the color attachments that the clear_color_with_draw workaround has applied, we can skip
     // the clear for them.
     for (auto i : ClearWithDrawHelper::GetAppliedColorAttachments(GetDevice(), renderPass)) {
@@ -829,7 +836,7 @@ MaybeError CommandBuffer::ExecuteRenderPass(
                 SetRenderPipelineCmd* cmd = iter->NextCommand<SetRenderPipelineCmd>();
 
                 lastPipeline = ToBackend(cmd->pipeline.Get());
-                lastPipeline->ApplyNow(commandContext, blendColor, stencilReference);
+                lastPipeline->ApplyNow(pipelineStateTracker, blendColor, stencilReference);
                 bindGroupTracker.OnSetPipeline(lastPipeline);
                 immediates.OnSetPipeline(lastPipeline);
 
@@ -902,8 +909,6 @@ MaybeError CommandBuffer::ExecuteRenderPass(
             case Command::EndRenderPass: {
                 mCommands.NextCommand<EndRenderPassCmd>();
 
-                d3d11DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
-
                 if (renderPass->attachmentState->GetSampleCount() > 1) {
                     // Resolve multisampled textures.
                     for (auto i : renderPass->attachmentState->GetColorAttachmentsMask()) {
@@ -931,29 +936,31 @@ MaybeError CommandBuffer::ExecuteRenderPass(
                     }
                 }
 
-                if (!GetDevice()->IsToggleEnabled(Toggle::D3D11UseDiscardView)) {
-                    return {};
-                }
+                if (GetDevice()->IsToggleEnabled(Toggle::D3D11UseDiscardView)) {
+                    // Discard render pass' attachments having StoreOp::Discard.
+                    for (auto i : renderPass->attachmentState->GetColorAttachmentsMask()) {
+                        if (renderPass->colorAttachments[i].storeOp == wgpu::StoreOp::Discard) {
+                            d3d11DeviceContext->DiscardView(d3d11RenderTargetViews[i]);
+                        }
+                    }
 
-                // Discard render pass' attachments having StoreOp::Discard.
-                for (auto i : renderPass->attachmentState->GetColorAttachmentsMask()) {
-                    if (renderPass->colorAttachments[i].storeOp == wgpu::StoreOp::Discard) {
-                        d3d11DeviceContext->DiscardView(d3d11RenderTargetViews[i]);
+                    if (renderPass->attachmentState->HasDepthStencilAttachment()) {
+                        auto* attachmentInfo = &renderPass->depthStencilAttachment;
+                        const Format& attachmentFormat =
+                            attachmentInfo->view->GetTexture()->GetFormat();
+                        bool discardDepth = !attachmentFormat.HasDepth() ||
+                                            attachmentInfo->depthStoreOp == wgpu::StoreOp::Discard;
+                        bool discardStencil =
+                            !attachmentFormat.HasStencil() ||
+                            attachmentInfo->stencilStoreOp == wgpu::StoreOp::Discard;
+                        if (discardDepth && discardStencil) {
+                            d3d11DeviceContext->DiscardView(d3d11DepthStencilView);
+                        }
                     }
                 }
 
-                if (renderPass->attachmentState->HasDepthStencilAttachment()) {
-                    auto* attachmentInfo = &renderPass->depthStencilAttachment;
-                    const Format& attachmentFormat =
-                        attachmentInfo->view->GetTexture()->GetFormat();
-                    bool discardDepth = !attachmentFormat.HasDepth() ||
-                                        attachmentInfo->depthStoreOp == wgpu::StoreOp::Discard;
-                    bool discardStencil = !attachmentFormat.HasStencil() ||
-                                          attachmentInfo->stencilStoreOp == wgpu::StoreOp::Discard;
-                    if (discardDepth && discardStencil) {
-                        d3d11DeviceContext->DiscardView(d3d11DepthStencilView);
-                    }
-                }
+                // Unbind attachments.
+                d3d11DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
 
                 return {};
             }
@@ -962,7 +969,7 @@ MaybeError CommandBuffer::ExecuteRenderPass(
                 SetStencilReferenceCmd* cmd = mCommands.NextCommand<SetStencilReferenceCmd>();
                 stencilReference = cmd->reference;
                 if (lastPipeline) {
-                    lastPipeline->ApplyDepthStencilState(commandContext, stencilReference);
+                    lastPipeline->ApplyDepthStencilState(pipelineStateTracker, stencilReference);
                 }
                 break;
             }
@@ -995,7 +1002,7 @@ MaybeError CommandBuffer::ExecuteRenderPass(
                 SetBlendConstantCmd* cmd = mCommands.NextCommand<SetBlendConstantCmd>();
                 blendColor = ConvertToFloatColor(cmd->color);
                 if (lastPipeline) {
-                    lastPipeline->ApplyBlendState(commandContext, blendColor);
+                    lastPipeline->ApplyBlendState(pipelineStateTracker, blendColor);
                 }
                 break;
             }
@@ -1024,6 +1031,7 @@ MaybeError CommandBuffer::ExecuteRenderPass(
                 EndOcclusionQueryCmd* cmd = mCommands.NextCommand<EndOcclusionQueryCmd>();
                 QuerySet* querySet = ToBackend(cmd->querySet.Get());
                 querySet->EndQuery(commandContext->GetD3D11DeviceContext3(), cmd->queryIndex);
+                UpdateQueryAvailability(cmd);
                 break;
             }
 

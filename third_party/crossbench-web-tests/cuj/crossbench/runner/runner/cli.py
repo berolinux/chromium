@@ -8,6 +8,7 @@ import logging
 import re
 import subprocess
 import sys
+from collections import defaultdict
 from datetime import datetime as dt
 from pathlib import Path
 from typing import Callable, Type, TypeVar
@@ -148,14 +149,41 @@ def generate_test_invocations(groups: list[TestGroup],
         test_invocations.append(
             TestInvocation(test, group.min_successes,
                            group.max_consecutive_failures, group.playback,
-                           group.startup_delay))
+                           group.setup_delay, group.startup_delay))
 
   return test_invocations
+
+
+def _print_tests_tree() -> None:
+  logging.info("Available tests and variants:")
+  logging.info("")
+  tests_by_name = defaultdict(list)
+  for test in enumerate_all_tests():
+    tests_by_name[test.name].append(
+        test.variant if test.variant else "<default>")
+
+  for name, variants in tests_by_name.items():
+    logging.info(name)
+    for i, variant in enumerate(variants):
+      prefix = "├── " if i < len(variants) - 1 else "└── "
+      logging.info("  %s%s", prefix, variant)
+
+
+def _print_usage_and_available_tests() -> None:
+  logging.error("Usage:")
+  logging.error("  --tests <test_regex> : Specify which tests to run.")
+  logging.error("  --variants <variant_regex> : Specify which variants to run.")
+  logging.error("")
+  _print_tests_tree()
+  sys.exit(1)
 
 
 def generate_run_config(argv: list[str]) -> RunConfig:
 
   cli_config = CliConfig.from_cmdline(argv)
+
+  if cli_config.tests is None:
+    _print_usage_and_available_tests()
 
   if cli_config.wait_for_debugger:
     debug_port = 5678
@@ -172,8 +200,9 @@ def generate_run_config(argv: list[str]) -> RunConfig:
   results_root.mkdir(parents=True, exist_ok=True)
 
   latest_results = out_dir / "latest"
-  latest_results.unlink(missing_ok=True)
-  latest_results.symlink_to(results_root, target_is_directory=True)
+  if not cli_config.no_symlinks:
+    latest_results.unlink(missing_ok=True)
+    latest_results.symlink_to(results_root, target_is_directory=True)
 
   if Path(cli_config.tests).is_file():
     test_group_config = TestGroupConfig.parse(cli_config.tests)
@@ -182,6 +211,7 @@ def generate_run_config(argv: list[str]) -> RunConfig:
         tests=cli_config.tests,
         variants=cli_config.variants,
         playback=cli_config.playback,
+        setup_delay=cli_config.setup_delay,
         startup_delay=cli_config.startup_delay)
 
   tests: list[TestInvocation] = generate_test_invocations(
@@ -190,11 +220,14 @@ def generate_run_config(argv: list[str]) -> RunConfig:
   return RunConfig(
       platform=cli_config.platform,
       device=cli_config.device,
+      adb_bin=cli_config.adb_bin,
       browser=cli_config.browser,
       secrets=cli_config.secrets,
       results_root=results_root,
       debug=cli_config.debug,
       dry_run=cli_config.dry_run,
+      no_symlinks=cli_config.no_symlinks,
+      run_tast_analyzer=cli_config.run_tast_analyzer,
       tests=tests)
 
 
@@ -236,6 +269,10 @@ def runner_cli(argv: list[str]) -> None:
   setup_logging()
   check_submodules_status()
 
+  if argv and argv[0] == "list":
+    _print_tests_tree()
+    sys.exit(0)
+
   run_config = generate_run_config(argv)
 
   failed_tests: list[TestInvocation] = []
@@ -247,6 +284,27 @@ def runner_cli(argv: list[str]) -> None:
 
   for failed_test in failed_tests:
     logging.error("Test failed: %s", failed_test.test.full_name)
+
+  if run_config.run_tast_analyzer:
+    # Call tast-analyzer via wrapper script to merge results
+    results_root = run_config.results_root
+    helper_script = WEB_TESTS_ROOT / "run_tast_analyzer.py"
+
+    try:
+      subprocess.run([
+          sys.executable,
+          str(helper_script), "--output-path",
+          str(results_root / "tast_analyzer_results.json"),
+          "--unspecified-direction", "DOWN",
+          str(results_root)
+      ],
+                     check=True,
+                     capture_output=True,
+                     text=True)
+    except subprocess.CalledProcessError as e:
+      logging.error("Failed to run tast-analyzer wrapper: %s", e)
+      logging.error("Stdout:\n%s", e.stdout)
+      logging.error("Stderr:\n%s", e.stderr)
 
   if failed_tests:
     sys.exit(1)

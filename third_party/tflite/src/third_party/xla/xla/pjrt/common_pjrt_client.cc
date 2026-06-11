@@ -54,6 +54,7 @@ limitations under the License.
 #include "xla/pjrt/pjrt_client.h"
 #include "xla/pjrt/pjrt_executable.h"
 #include "xla/pjrt/raw_buffer.h"
+#include "xla/pjrt/transpose.h"
 #include "xla/pjrt/utils.h"
 #include "xla/primitive_util.h"
 #include "xla/shape.h"
@@ -215,7 +216,7 @@ CommonPjRtClient::CreateAliasBuffer(const Shape& shape,
       CreateRawBufferChannel(memory_space, on_device_bytes_count));
 
   tsl::RCReference<xla::PjRtDeviceEventPromise> definition_event_promise;
-  tsl::RCReference<xla::PjRtDeviceEvent> definition_event;
+  PjRtDeviceEventRef definition_event;
   TF_ASSIGN_OR_RETURN(
       std::tie(definition_event_promise, definition_event),
       CreateLinkedEventPromise(memory_space, "CreateRawBufferChannel"));
@@ -312,9 +313,8 @@ CommonPjRtClient::BufferFromHostBuffer(
                   PjRtClient::HostBufferSemantics::kMutableZeroCopy));
       TF_ASSIGN_OR_RETURN(
           auto output_buffer,
-          DefineBuffer(
-              shared_device_shape, memory_space, raw_buffer,
-              absl::InlinedVector<tsl::RCReference<PjRtDeviceEvent>, 4>{}));
+          DefineBuffer(shared_device_shape, memory_space, raw_buffer,
+                       absl::InlinedVector<PjRtDeviceEventRef, 2>{}));
       return output_buffer;
     }
   }
@@ -388,7 +388,7 @@ CommonPjRtClient::BufferFromHostBuffer(
   }
 
   tsl::RCReference<PjRtDeviceEventPromise> definition_event_promise;
-  tsl::RCReference<PjRtDeviceEvent> definition_event;
+  PjRtDeviceEventRef definition_event;
   TF_ASSIGN_OR_RETURN(
       std::tie(definition_event_promise, definition_event),
       CreateLinkedEventPromise(memory_space, "BufferFromHostBuffer"));
@@ -441,9 +441,8 @@ CommonPjRtClient::CreateViewOfDeviceBuffer(
                           /*is_mutable=*/false));
   TF_ASSIGN_OR_RETURN(
       auto output_buffer,
-      DefineBuffer(
-          std::move(device_shape), memory_space, raw_buffer,
-          absl::InlinedVector<tsl::RCReference<PjRtDeviceEvent>, 4>{}));
+      DefineBuffer(std::move(device_shape), memory_space, raw_buffer,
+                   absl::InlinedVector<PjRtDeviceEventRef, 2>{}));
   return output_buffer;
 }
 
@@ -492,6 +491,12 @@ tsl::Future<> CommonPjRtClient::MakeTrackedReadyFuture(
   return result;
 }
 
+absl::StatusOr<std::shared_ptr<TransposePlan>>
+CommonPjRtClient::GetTransposePlan(const TransposePlan::Options& options) {
+  absl::MutexLock lock(&transpose_mu_);
+  return transpose_cache_.GetOrCreate(options);
+}
+
 Future<> CommonPjRtRawBufferImpl::CopyRawHostToDevice(const void* src,
                                                       int64_t offset,
                                                       int64_t transfer_size) {
@@ -500,7 +505,7 @@ Future<> CommonPjRtRawBufferImpl::CopyRawHostToDevice(const void* src,
     return Future<>(event.status());
   }
   return tensorflow::down_cast<CommonPjRtClient*>(memory_space()->client())
-      ->MakeTrackedReadyFuture((*event)->async_value(), memory_space(),
+      ->MakeTrackedReadyFuture(event->async_value(), memory_space(),
                                "CommonPjRtRawBuffer", "CopyRawHostToDevice");
 }
 
@@ -511,7 +516,7 @@ Future<> CommonPjRtRawBufferImpl::CopyRawDeviceToHost(void* dst, int64_t offset,
     return Future<>(event.status());
   }
   return tensorflow::down_cast<CommonPjRtClient*>(memory_space()->client())
-      ->MakeTrackedReadyFuture((*event)->async_value(), memory_space(),
+      ->MakeTrackedReadyFuture(event->async_value(), memory_space(),
                                "CommonPjRtRawBuffer", "CopyRawDeviceToHost");
 }
 
@@ -524,10 +529,10 @@ void CommonPjRtBufferImpl::CopyToRemoteDevice(
   auto hold_status = AcquireScopedRawBuffer(
       [&](tsl::RCReference<CommonPjRtRawBuffer> buf_raw_buffer,
           std::vector<tsl::RCReference<tsl::AsyncValue>> buf_definition_events)
-          -> absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>> {
+          -> absl::StatusOr<PjRtDeviceEventRef> {
         raw_buffer = std::move(buf_raw_buffer);
         definition_events = std::move(buf_definition_events);
-        tsl::RCReference<PjRtDeviceEvent> usage_event;
+        PjRtDeviceEventRef usage_event;
         if (common_client->event_tracking_enabled()) {
           // Dependencies are added later either to the src_buffer_ptr's
           // definition events if they are not yet available, and to a boxcar's
@@ -895,8 +900,8 @@ CommonPjRtClient::AllocateOutputBuffersWithInputReuse(
 
 static std::unique_ptr<PjRtBuffer> CreateOutputLeafBuffer(
     std::shared_ptr<const Shape> output_leaf_shape,
-    tsl::RCReference<PjRtDeviceEvent> definition_event,
-    bool is_predetermined_error, CommonPjRtClient* client, PjRtDevice* device,
+    PjRtDeviceEventRef definition_event, bool is_predetermined_error,
+    CommonPjRtClient* client, PjRtDevice* device,
     tsl::RCReference<CommonPjRtRawBuffer> leaf_buffer, int kind_id) {
   PjRtMemorySpace* memory_space = nullptr;
   if (leaf_buffer) {
@@ -920,7 +925,7 @@ static std::unique_ptr<PjRtBuffer> CreateOutputLeafBuffer(
 
 std::vector<std::unique_ptr<PjRtBuffer>> CommonPjRtClient::CreateOutputs(
     const std::shared_ptr<const Shape>& output_device_shape,
-    tsl::RCReference<PjRtDeviceEvent> definition_event, PjRtDevice* device,
+    PjRtDeviceEventRef definition_event, PjRtDevice* device,
     absl::Span<const int> output_memory_space_kind_ids,
     absl::InlinedVector<tsl::RCReference<CommonPjRtRawBuffer>, 4>
         output_leaf_buffers,
@@ -997,7 +1002,7 @@ absl::Status CommonPjRtLoadedExecutable::ExecutePrepare(
     ExecuteLaunchArgs& launch_args,
     absl::Span<PjRtBuffer* const> argument_handles, xla::RunId run_id,
     int replica, int partition, const ExecuteOptions& options,
-    size_t host_callback_idx, PjRtDevice* device) const {
+    size_t host_callback_idx, PjRtDevice* device, int attempt) const {
   tsl::profiler::TraceMe traceme("CommonPjRtLoadedExecutable::ExecutePrepare");
   TF_ASSIGN_OR_RETURN(
       auto device_and_assign,
@@ -1046,7 +1051,7 @@ absl::Status CommonPjRtLoadedExecutable::ExecutePrepare(
 
   TF_ASSIGN_OR_RETURN(launch_args.executable,
                       LoadRawExecutable(options, host_callback_idx, run_id,
-                                        std::move(device_and_assign)));
+                                        std::move(device_and_assign), attempt));
   launch_args.options = &options;
   launch_args.is_predetermined_error = is_error;
   launch_args.output_leaf_buffers = std::move(output_leaf_buffers);
@@ -1141,7 +1146,7 @@ absl::Status CommonPjRtLoadedExecutable::ExecutePrepareWithOomRetries(
     launch_args.emplace();
     prepare_status =
         ExecutePrepare(*launch_args, argument_handles, run_id, replica,
-                       partition, options, host_callback_idx, device);
+                       partition, options, host_callback_idx, device, attempts);
     ++attempts;
     if (!absl::IsResourceExhausted(prepare_status)) {
       break;
@@ -1150,6 +1155,9 @@ absl::Status CommonPjRtLoadedExecutable::ExecutePrepareWithOomRetries(
                                     prepare_status)) {
       break;
     }
+  }
+  if (!prepare_status.ok()) {
+    LOG(ERROR) << "ExecutePrepareWithOomRetries failed: " << prepare_status;
   }
   return prepare_status;
 }
@@ -1440,7 +1448,7 @@ CommonPjRtBufferImpl::CopyToCpuMemorySpace(xla::Shape dst_shape,
       dst_client->AllocateRawBuffer(dst_memory_space, on_device_bytes_count,
                                     /*retry_on_oom=*/true, {}));
   tsl::RCReference<PjRtDeviceEventPromise> definition_event_promise;
-  tsl::RCReference<PjRtDeviceEvent> definition_event;
+  PjRtDeviceEventRef definition_event;
   TF_ASSIGN_OR_RETURN(
       std::tie(definition_event_promise, definition_event),
       dst_client->CreateLinkedEventPromise(dst_memory_space, ""));
@@ -1469,8 +1477,7 @@ CommonPjRtBufferImpl::CopyToCpuMemorySpace(xla::Shape dst_shape,
     if (!status.ok()) {
       definition_event_promise->SetError(status);
     } else {
-      absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>>
-          status_or_h2d_transfer_event;
+      absl::StatusOr<PjRtDeviceEventRef> status_or_h2d_transfer_event;
       if (needs_second_copy) {
         status_or_h2d_transfer_event = dst_client->LinearizeInto(
             *literal, *shared_dst_shape,
@@ -1479,7 +1486,7 @@ CommonPjRtBufferImpl::CopyToCpuMemorySpace(xla::Shape dst_shape,
         if (!status_or_h2d_transfer_event.ok()) {
           definition_event_promise->SetError(status);
         } else {
-          status_or_h2d_transfer_event.value()->AndThen(
+          status_or_h2d_transfer_event.value().AndThen(
               [literal = std::move(literal)] {});
           definition_event_promise->Set(
               *std::move(status_or_h2d_transfer_event));
@@ -1536,7 +1543,7 @@ static absl::Status CommonCopyToMemorySpace(
 
   allocation_event = dst_client->CreateAllocationEventForTransfers(
       dst_memory_space, debug_info);
-  tsl::RCReference<PjRtDeviceEvent> definition_event;
+  PjRtDeviceEventRef definition_event;
   if (dst_client->event_tracking_enabled()) {
     TF_ASSIGN_OR_RETURN(
         std::tie(definition_event_promise, definition_event),
@@ -1570,10 +1577,9 @@ static absl::Status CommonCopyToMemorySpace(
     TF_RETURN_IF_ERROR(src_buffer->AcquireScopedRawBuffer(
         [&](tsl::RCReference<CommonPjRtRawBuffer> buf_raw_buffer,
             std::vector<tsl::RCReference<tsl::AsyncValue>>
-                buf_definition_events)
-            -> absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>> {
+                buf_definition_events) -> absl::StatusOr<PjRtDeviceEventRef> {
           src_raw_buffer = std::move(buf_raw_buffer);
-          tsl::RCReference<PjRtDeviceEvent> usage_event;
+          PjRtDeviceEventRef usage_event;
           if (definition_events.empty()) {
             definition_events = std::move(buf_definition_events);
           } else {
@@ -1711,7 +1717,7 @@ CommonPjRtBufferImpl::CopyFromCpuToMemorySpace(
               std::move(dst_raw_buffer));
           CHECK_OK(status_or_h2d_transfer_event);
           auto h2d_transfer_event = *std::move(status_or_h2d_transfer_event);
-          h2d_transfer_event->AndThen(
+          h2d_transfer_event.AndThen(
               [src_raw_buffer = std::move(src_raw_buffer),
                literal = std::move(literal),
                src_usage_event_promise = std::move(src_usage_event_promise)]() {
@@ -1719,7 +1725,7 @@ CommonPjRtBufferImpl::CopyFromCpuToMemorySpace(
               });
           if (dst_client->event_tracking_enabled()) {
             dst_client->AppendDescriptionToEvent(
-                dst_memory_space, h2d_transfer_event->async_value(),
+                dst_memory_space, h2d_transfer_event.async_value(),
                 " TransferToDevice ",
                 {definition_event_promise->async_value()});
           }
@@ -1970,17 +1976,17 @@ Future<> CommonPjRtBufferImpl::ToLiteralImpl(
   auto hold_status = AcquireScopedRawBuffer(
       [&](tsl::RCReference<CommonPjRtRawBuffer> buf_raw_buffer,
           std::vector<tsl::RCReference<tsl::AsyncValue>> definition_events)
-          -> absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>> {
+          -> absl::StatusOr<PjRtDeviceEventRef> {
         src_definition_events_avs = std::move(definition_events);
         if (buf_raw_buffer) {
           raw_buffer = std::move(buf_raw_buffer);
-          tsl::RCReference<PjRtDeviceEvent> device_event;
+          PjRtDeviceEventRef device_event;
           TF_ASSIGN_OR_RETURN(std::tie(device_promise, device_event),
                               common_client->CreateLinkedEventPromise(
                                   memory_space_, "ToLiteral Leaf: 0"));
           return device_event;
         }
-        return tsl::RCReference<PjRtDeviceEvent>();
+        return PjRtDeviceEventRef();
       },
       "ToLiteral()");
   if (!hold_status.ok()) {
@@ -2098,9 +2104,9 @@ CommonPjRtBufferImpl::CreateRawAliasOfBuffer() {
   TF_RETURN_IF_ERROR(AcquireScopedRawBuffer(
       [&](tsl::RCReference<CommonPjRtRawBuffer> buf_raw_buffer,
           std::vector<tsl::RCReference<tsl::AsyncValue>> definition_events)
-          -> absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>> {
+          -> absl::StatusOr<PjRtDeviceEventRef> {
         raw_buffer = std::move(buf_raw_buffer);
-        return tsl::RCReference<PjRtDeviceEvent>();
+        return PjRtDeviceEventRef();
       },
       "CreateRawAliasOfBuffer()"));
   return raw_buffer;
@@ -2165,11 +2171,11 @@ Future<> CommonPjRtBufferImpl::CopyRawToHostFuture(Future<void*> dst,
   tsl::RCReference<CommonPjRtRawBuffer> raw_buffer;
   // tsl::RCReference<tsl::IndirectAsyncValue> indirect_usage_event;
   tsl::RCReference<PjRtDeviceEventPromise> usage_event_promise;
-  tsl::RCReference<PjRtDeviceEvent> usage_event;
+  PjRtDeviceEventRef usage_event;
   auto hold_status = AcquireScopedRawBuffer(
       [&](tsl::RCReference<CommonPjRtRawBuffer> buf_raw_buffer,
           std::vector<tsl::RCReference<tsl::AsyncValue>> buf_definition_events)
-          -> absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>> {
+          -> absl::StatusOr<PjRtDeviceEventRef> {
         definition_events = std::move(buf_definition_events);
         if (buf_raw_buffer) {
           auto on_device_size = buf_raw_buffer->GetOnDeviceSizeInBytes();
@@ -2248,7 +2254,7 @@ Future<> CommonPjRtBufferImpl::CopyRawToHostFuture(Future<void*> dst,
         });
   });
   return tensorflow::down_cast<CommonPjRtClient*>(memory_space()->client())
-      ->MakeTrackedReadyFuture(usage_event->async_value(), memory_space(),
+      ->MakeTrackedReadyFuture(usage_event.async_value(), memory_space(),
                                "CommonPjRtBuffer", "CopyRawToHostFuture");
 }
 
@@ -2262,7 +2268,7 @@ absl::StatusOr<Shape> CommonPjRtBufferImpl::logical_on_device_shape() {
   TF_RETURN_IF_ERROR(AcquireScopedRawBuffer(
       [&](tsl::RCReference<CommonPjRtRawBuffer> raw_buffer,
           std::vector<tsl::RCReference<tsl::AsyncValue>> definition_events)
-          -> absl::StatusOr<tsl::RCReference<PjRtDeviceEvent>> {
+          -> absl::StatusOr<PjRtDeviceEventRef> {
         absl::Span<const tsl::RCReference<tsl::AsyncValue>>
             definition_events_ref = definition_events;
         buf_client->async_work_runner()->ExecuteWhenReady(
@@ -2290,7 +2296,7 @@ absl::StatusOr<Shape> CommonPjRtBufferImpl::logical_on_device_shape() {
                           error->message());
         }
 
-        return tsl::RCReference<PjRtDeviceEvent>();
+        return PjRtDeviceEventRef();
       },
       "logical_on_device_shape()"));
 

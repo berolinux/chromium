@@ -99,7 +99,7 @@ class X11Window : public PlatformWindow,
   void Maximize() override;
   void Minimize() override;
   void Restore() override;
-  void ShowWindowControlsMenu(const gfx::Point& point) override;
+  void ShowWindowControlsMenu(const gfx::Point& point_in_dip) override;
   PlatformWindowState GetPlatformWindowState() const override;
   void Activate() override;
   void Deactivate() override;
@@ -169,9 +169,11 @@ class X11Window : public PlatformWindow,
 
  private:
   FRIEND_TEST_ALL_PREFIXES(X11WindowTest, Shape);
-  FRIEND_TEST_ALL_PREFIXES(X11WindowTest, WindowManagerTogglesFullscreen);
+  FRIEND_TEST_ALL_PREFIXES(X11WindowTest,
+                           SynchronousDestructionDuringEventDispatch);
   FRIEND_TEST_ALL_PREFIXES(X11WindowTest,
                            ToggleMinimizePropogateToPlatformWindowDelegate);
+  FRIEND_TEST_ALL_PREFIXES(X11WindowTest, WindowManagerTogglesFullscreen);
 
   void UpdateDecorationInsets();
 
@@ -513,7 +515,7 @@ class X11Window : public PlatformWindow,
 
   base::CancelableOnceCallback<void(x11::Cursor)> on_cursor_loaded_;
 
-  base::WeakPtrFactory<X11Window> weak_ptr_factory_{this};
+  mutable base::WeakPtrFactory<X11Window> weak_ptr_factory_{this};
 };
 
 }  // namespace ui

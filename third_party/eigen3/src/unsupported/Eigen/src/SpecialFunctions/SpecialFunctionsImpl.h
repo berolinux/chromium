@@ -6,6 +6,7 @@
 // This Source Code Form is subject to the terms of the Mozilla
 // Public License v. 2.0. If a copy of the MPL was not distributed
 // with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
 
 #ifndef EIGEN_SPECIAL_FUNCTIONS_H
 #define EIGEN_SPECIAL_FUNCTIONS_H
@@ -40,7 +41,7 @@ namespace internal {
 //    Steve
 
 /****************************************************************************
- * Implementation of lgamma, requires C++11/C99                             *
+ * Implementation of lgamma, requires C99                                   *
  ****************************************************************************/
 
 template <typename Scalar>
@@ -755,7 +756,7 @@ struct ndtri_impl {
 #endif  // EIGEN_HAS_C99_MATH
 
 /**************************************************************************************************************
- * Implementation of igammac (complemented incomplete gamma integral), based on Cephes but requires C++11/C99 *
+ * Implementation of igammac (complemented incomplete gamma integral), based on Cephes but requires C99       *
  **************************************************************************************************************/
 
 template <typename Scalar>
@@ -1119,7 +1120,7 @@ struct igammac_impl {
 #endif  // EIGEN_HAS_C99_MATH
 
 /************************************************************************************************
- * Implementation of igamma (incomplete gamma integral), based on Cephes but requires C++11/C99 *
+ * Implementation of igamma (incomplete gamma integral), based on Cephes but requires C99        *
  ************************************************************************************************/
 
 #if !EIGEN_HAS_C99_MATH
@@ -1525,7 +1526,7 @@ struct zeta_impl {
 };
 
 /****************************************************************************
- * Implementation of polygamma function, requires C++11/C99                 *
+ * Implementation of polygamma function, requires C99                       *
  ****************************************************************************/
 
 template <typename Scalar>
@@ -1570,7 +1571,7 @@ struct polygamma_impl {
 #endif  // EIGEN_HAS_C99_MATH
 
 /************************************************************************************************
- * Implementation of betainc (incomplete beta integral), based on Cephes but requires C++11/C99 *
+ * Implementation of betainc (incomplete beta integral), based on Cephes but requires C99        *
  ************************************************************************************************/
 
 template <typename Scalar>
@@ -1915,7 +1916,7 @@ struct betainc_helper<double> {
     */
     t = lgamma_impl<double>::run(a + b) - lgamma_impl<double>::run(a) - lgamma_impl<double>::run(b) + u +
         numext::log(s);
-    return s = numext::exp(t);
+    return numext::exp(t);
   }
 };
 
